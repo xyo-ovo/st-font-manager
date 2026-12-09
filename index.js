@@ -24,6 +24,10 @@ import {
     processMessageById,
     processAllMessagesSliced,
 } from './symbol-parser.js';
+import {
+    buildColorPickerPanelHtml,
+    bindColorPickerEvents,
+} from './color-picker.js';
 
 let settings = null;
 let stContext = null;
@@ -35,6 +39,8 @@ let uiState = {
     customSubTab: 'symbols',    // 'symbols' | 'tags'
     expandedSymbolId: null,
     expandedTagId: null,
+    openColorPrefix: null,      // 当前展开的自定义调色盘前缀
+    fontAddDrawer: null,        // null | 'local' | 'css'（字体库顶部折叠导入区）
     confirmDeleteFontId: null,  // 待二次确认删除的字体 ID（防手滑）
     renamingFontId: null,       // 正在重命名的字体 ID
     panelOpen: false,
@@ -235,32 +241,47 @@ function buildWeightDropdownHtml(currentVal, prefix) {
 }
 
 /**
- * 构建通用 5 项样式编辑控件（美化下拉 + +/- 0.5 微调滑块）
+ * 构建通用 5 项样式编辑控件（自定义高颜值调色盘 + 字体/粗细两列紧凑排版 + +/- 0.5 微调滑块）
  */
 function buildStyleFieldsHtml(styleObj, prefix) {
     const colorVal = styleObj.color || '';
-    const colorPickerVal = /^#[0-9a-fA-F]{6}$/.test(colorVal) ? colorVal : '#b8766e';
+    const isCpOpen = uiState.openColorPrefix === prefix;
     const sizeParsed = parseNumericWithUnit(styleObj.fontSize, 16, 'px');
     const spacingParsed = parseNumericWithUnit(styleObj.letterSpacing, 0, 'px');
 
     return `
         <div class="stfm-field">
             <div class="stfm-field-label">
-                <span>颜色</span>
+                <span>文字颜色</span>
                 <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:color">清空</button>
             </div>
             <div class="stfm-row">
-                <input type="color" class="stfm-color-picker" data-style-bind="${prefix}:color:picker" value="${colorPickerVal}">
-                <input type="text" class="stfm-input" data-style-bind="${prefix}:color:text" value="${escapeHtml(colorVal)}" placeholder="如 #5c524c 或 rgba(...)">
+                <button type="button" class="stfm-cp-trigger ${isCpOpen ? 'is-open' : ''}" data-cp-toggle="${escapeHtml(prefix)}" title="打开自定义调色盘">
+                    <span class="stfm-cp-dot">
+                        <span class="stfm-cp-dot-fill" data-cp-preview="${escapeHtml(prefix)}" style="background:${escapeHtml(colorVal || 'transparent')} !important;"></span>
+                    </span>
+                </button>
+                <input type="text" class="stfm-input" data-style-bind="${prefix}:color:text" value="${escapeHtml(colorVal)}" placeholder="点左侧色块调色，或输入 #5c524c">
             </div>
+            ${isCpOpen ? buildColorPickerPanelHtml(colorVal, prefix) : ''}
         </div>
 
-        <div class="stfm-field">
-            <div class="stfm-field-label">
-                <span>字体</span>
-                <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:fontFamily">清空</button>
+        <div class="stfm-grid-font">
+            <div class="stfm-field">
+                <div class="stfm-field-label">
+                    <span>字体</span>
+                    <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:fontFamily">清空</button>
+                </div>
+                ${buildFontDropdownHtml(styleObj.fontFamily, prefix)}
             </div>
-            ${buildFontDropdownHtml(styleObj.fontFamily, prefix)}
+
+            <div class="stfm-field">
+                <div class="stfm-field-label">
+                    <span>粗细</span>
+                    <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:fontWeight">清空</button>
+                </div>
+                ${buildWeightDropdownHtml(styleObj.fontWeight, prefix)}
+            </div>
         </div>
 
         <div class="stfm-field">
@@ -274,14 +295,6 @@ function buildStyleFieldsHtml(styleObj, prefix) {
                 <button type="button" class="stfm-step-btn" data-step-bind="${prefix}:fontSize:0.5" title="增加 0.5">+</button>
                 <input type="text" class="stfm-input stfm-mini-input" data-style-bind="${prefix}:fontSize:text" value="${escapeHtml(styleObj.fontSize)}" placeholder="16px">
             </div>
-        </div>
-
-        <div class="stfm-field">
-            <div class="stfm-field-label">
-                <span>字体粗细</span>
-                <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:fontWeight">清空</button>
-            </div>
-            ${buildWeightDropdownHtml(styleObj.fontWeight, prefix)}
         </div>
 
         <div class="stfm-field">
@@ -525,22 +538,24 @@ function renderStylesTabHtml() {
 }
 
 /**
- * 渲染单个字体卡片（支持重命名 + 二次删除确认）
+ * 渲染单个字体卡片（去掉多余开关，保留重命名 + 防手滑删除确认）
  */
 function renderFontCardHtml(f, kind) {
     const isRenaming = uiState.renamingFontId === f.id;
     const isConfirmingDel = uiState.confirmDeleteFontId === f.id;
-    const toggleAttr = kind === 'local' ? `data-local-font-toggle="${escapeHtml(f.id)}"` : `data-css-font-toggle="${escapeHtml(f.id)}"`;
+    const badgeLabel = kind === 'local' ? '本地' : (f.type === 'font' ? '直链' : 'CSS');
     const metaLine = kind === 'local'
-        ? `本地文件：${escapeHtml(f.fileName)} · ${formatFileSize(f.size)}`
-        : `${f.type === 'font' ? '字体直链' : 'CSS 链接'} · font-family: ${escapeHtml(f.fontFamily)}`;
+        ? `${escapeHtml(f.fileName)} · ${formatFileSize(f.size)}`
+        : `font-family: ${escapeHtml(f.fontFamily)}`;
 
     return `
         <div class="stfm-font-item">
             <div class="stfm-font-top">
-                <span class="stfm-font-name">${escapeHtml(f.name || f.fontFamily)}</span>
+                <div class="stfm-row" style="min-width:0;flex:1;">
+                    <span class="stfm-font-badge">${badgeLabel}</span>
+                    <span class="stfm-font-name">${escapeHtml(f.name || f.fontFamily)}</span>
+                </div>
                 <div class="stfm-row">
-                    ${renderToggleBtn(f.enabled, toggleAttr)}
                     <button type="button" class="stfm-icon-btn" style="width:26px !important;height:26px !important;" data-font-rename-open="${escapeHtml(f.id)}" title="修改字体名字">
                         <i class="fa-solid fa-pen"></i>
                     </button>
@@ -588,71 +603,76 @@ function renderFontCardHtml(f, kind) {
 }
 
 /**
- * 渲染“字体库”标签内容
+ * 渲染“字体库”标签内容（顶部双快捷操作 + 折叠导入区 + 置顶已导入字体列表）
  */
 function renderFontsTabHtml() {
     const localList = settings.localFontsMeta || [];
     const cssList = settings.cssFonts || [];
+    const totalCount = localList.length + cssList.length;
 
-    const localHtml = localList.length === 0
-        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未上传本地字体。本地字体存于浏览器 IndexedDB，不会拖慢酒馆配置保存。</div>'
-        : localList.map(f => renderFontCardHtml(f, 'local')).join('');
+    const allCardsHtml = [
+        ...localList.map(f => renderFontCardHtml(f, 'local')),
+        ...cssList.map(f => renderFontCardHtml(f, 'css')),
+    ].join('');
 
-    const cssHtml = cssList.length === 0
-        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未导入网络字体。支持整段 @import CSS 代码、Google Fonts、中文网字计划及字体直链。</div>'
-        : cssList.map(f => renderFontCardHtml(f, 'css')).join('');
-
-    return `
+    const importLocalDrawer = uiState.fontAddDrawer === 'local' ? `
         <div class="stfm-card">
-            <div class="stfm-card-header">
-                <span class="stfm-card-title"><i class="fa-solid fa-file-arrow-up"></i> 上传本地字体</span>
-            </div>
             <div class="stfm-upload-box" id="stfm-upload-box">
                 <i class="fa-solid fa-cloud-arrow-up" style="font-size:20px;margin-bottom:6px;display:block;color:var(--stfm-accent);"></i>
                 <div>点击选择或拖拽字体文件到此处</div>
                 <div class="stfm-hint" style="margin:4px 0 0 0 !important;">支持 .ttf / .otf / .woff / .woff2（IndexedDB 离线存储，零卡顿）</div>
-                <input type="file" id="stfm-file-input" accept=".ttf,.otf,.woff,.woff2" multiple style="display:none !important;">
             </div>
         </div>
+    ` : '';
 
+    const importCssDrawer = uiState.fontAddDrawer === 'css' ? `
         <div class="stfm-card">
             <div class="stfm-card-header">
-                <span class="stfm-card-title"><i class="fa-solid fa-link"></i> 导入 CSS 代码 / 字体链接</span>
-                <button type="button" class="stfm-btn stfm-btn-xs" id="stfm-detect-family-btn" title="自动解析链接与 font-family">智能识别</button>
+                <span class="stfm-card-title"><i class="fa-solid fa-link"></i> 导入 CSS 代码 / 链接</span>
+                <button type="button" class="stfm-btn stfm-btn-xs" id="stfm-detect-family-btn">智能识别</button>
             </div>
             <div class="stfm-field">
-                <div class="stfm-field-label"><span>直接粘贴 @import CSS 代码或纯链接</span></div>
-                <textarea class="stfm-textarea" id="stfm-css-url" placeholder='支持直接整段粘贴，例如：
+                <textarea class="stfm-textarea" id="stfm-css-url" placeholder='直接粘贴整段 @import CSS 代码或链接，例如：
 @import url("https://fontsapi.zeoseven.com/285/main/result.css");
 body { font-family: "Noto Serif CJK"; }'></textarea>
             </div>
             <div class="stfm-row" style="margin-bottom:10px;">
                 <div class="stfm-field" style="flex:1;margin-bottom:0;">
-                    <div class="stfm-field-label"><span>显示名称（可自定义）</span></div>
+                    <div class="stfm-field-label"><span>显示名称（可选）</span></div>
                     <input type="text" class="stfm-input" id="stfm-css-name" placeholder="留空则用字体族名">
                 </div>
                 <div class="stfm-field" style="flex:1;margin-bottom:0;">
                     <div class="stfm-field-label"><span>font-family</span></div>
-                    <input type="text" class="stfm-input" id="stfm-css-family" placeholder="自动识别或手动填写">
+                    <input type="text" class="stfm-input" id="stfm-css-family" placeholder="自动识别或手动填">
                 </div>
             </div>
             <button type="button" class="stfm-btn stfm-btn-primary" id="stfm-add-css-btn" style="width:100% !important;">
-                <i class="fa-solid fa-plus"></i> 添加网络字体
+                <i class="fa-solid fa-plus"></i> 确认导入
             </button>
         </div>
+    ` : '';
 
-        <div class="stfm-card">
-            <div class="stfm-card-header">
-                <span class="stfm-card-title">本地字体 (${localList.length})</span>
-            </div>
-            ${localHtml}
+    return `
+        <div class="stfm-font-actions">
+            <button type="button" class="stfm-font-action-btn ${uiState.fontAddDrawer === 'local' ? 'is-active' : ''}" id="stfm-toggle-local-drawer">
+                <i class="fa-solid fa-file-arrow-up"></i> 上传本地字体
+            </button>
+            <button type="button" class="stfm-font-action-btn ${uiState.fontAddDrawer === 'css' ? 'is-active' : ''}" id="stfm-toggle-css-drawer">
+                <i class="fa-solid fa-link"></i> 导入 CSS / 链接
+            </button>
+            <input type="file" id="stfm-file-input" accept=".ttf,.otf,.woff,.woff2" multiple style="display:none !important;">
         </div>
 
+        ${importLocalDrawer}
+        ${importCssDrawer}
+
         <div class="stfm-card">
             <div class="stfm-card-header">
-                <span class="stfm-card-title">CSS / 网络字体 (${cssList.length})</span>
+                <span class="stfm-card-title"><i class="fa-solid fa-bookmark"></i> 我的字体 (${totalCount})</span>
             </div>
-            ${cssHtml}
+            ${totalCount === 0
+                ? '<div class="stfm-hint" style="margin-bottom:0 !important;">还没有导入字体，点击上方按钮上传本地字体或粘贴 CSS 代码即可使用～</div>'
+                : allCardsHtml}
         </div>
     `;
 }
@@ -846,23 +866,36 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 颜色 / 字号 / 字距 输入与滑块绑定
+    // 颜色文本输入 / 字号 / 字距 输入与滑块绑定
+    bodyEl.querySelectorAll('[data-cp-toggle]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const prefix = btn.dataset.cpToggle;
+            uiState.openColorPrefix = uiState.openColorPrefix === prefix ? null : prefix;
+            renderPanelBody();
+        });
+    });
+
+    // 绑定已展开的自定义调色盘拖拽事件
+    bodyEl.querySelectorAll('[data-cp-panel]').forEach(cpEl => {
+        const prefix = cpEl.dataset.cpPanel;
+        bindColorPickerEvents(cpEl, (formattedColor) => {
+            const textEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:color:text"]`);
+            const previewEl = bodyEl.querySelector(`[data-cp-preview="${CSS.escape(prefix)}"]`);
+            if (textEl) textEl.value = formattedColor;
+            if (previewEl) previewEl.style.setProperty('background', formattedColor, 'important');
+            applyFieldUpdate(prefix, 'color', formattedColor);
+        });
+    });
+
     bodyEl.querySelectorAll('[data-style-bind]').forEach(input => {
         const [prefix, field, subType] = input.dataset.styleBind.split(':');
 
-        if (field === 'color' && subType === 'picker') {
-            input.addEventListener('input', () => {
-                const textEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:color:text"]`);
-                if (textEl) textEl.value = input.value;
-                applyFieldUpdate(prefix, field, input.value);
-            });
-        } else if (field === 'color' && subType === 'text') {
+        if (field === 'color' && subType === 'text') {
             input.addEventListener('input', () => {
                 const val = input.value.trim();
-                const pickerEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:color:picker"]`);
-                if (pickerEl && /^#[0-9a-fA-F]{6}$/.test(val)) {
-                    pickerEl.value = val;
-                }
+                const previewEl = bodyEl.querySelector(`[data-cp-preview="${CSS.escape(prefix)}"]`);
+                if (previewEl) previewEl.style.setProperty('background', val || 'transparent', 'important');
                 applyFieldUpdate(prefix, field, val);
             });
         } else if ((field === 'fontSize' || field === 'letterSpacing') && subType === 'range') {
@@ -1045,51 +1078,70 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // ================= 字体库：上传本地字体 =================
-    const uploadBox = bodyEl.querySelector('#stfm-upload-box');
+    // ================= 字体库：顶部双快捷入口 & 上传本地字体 =================
     const fileInput = bodyEl.querySelector('#stfm-file-input');
-    if (uploadBox && fileInput) {
-        const handleFiles = async (files) => {
-            if (!files || files.length === 0) return;
-            let successCount = 0;
-            for (const file of files) {
-                if (!/\.(ttf|otf|woff|woff2)$/i.test(file.name)) {
-                    showToast(`不支持的格式：${file.name}`);
-                    continue;
-                }
-                const id = genId('localfont');
-                const cleanName = cleanFontNameFromFile(file.name);
-                const fontFamily = `STFM_${cleanName.replace(/\s+/g, '_')}_${id.slice(-4)}`;
-                try {
-                    await saveLocalFontToDB(id, file);
-                    const meta = {
-                        id,
-                        name: cleanName,
-                        fontFamily,
-                        fileName: file.name,
-                        size: file.size,
-                        enabled: true,
-                    };
-                    settings.localFontsMeta.push(meta);
-                    await loadLocalFont(meta);
-                    successCount++;
-                } catch (err) {
-                    console.error('[ST-FontManager] 保存本地字体失败:', err);
-                    showToast(`导入失败：${file.name}`);
-                }
+    const handleFiles = async (files) => {
+        if (!files || files.length === 0) return;
+        let successCount = 0;
+        for (const file of files) {
+            if (!/\.(ttf|otf|woff|woff2)$/i.test(file.name)) {
+                showToast(`不支持的格式：${file.name}`);
+                continue;
             }
-            if (successCount > 0) {
-                scheduleSave();
-                renderPanelBody();
-                showToast(`成功导入 ${successCount} 个本地字体`);
+            const id = genId('localfont');
+            const cleanName = cleanFontNameFromFile(file.name);
+            const fontFamily = `STFM_${cleanName.replace(/\s+/g, '_')}_${id.slice(-4)}`;
+            try {
+                await saveLocalFontToDB(id, file);
+                const meta = {
+                    id,
+                    name: cleanName,
+                    fontFamily,
+                    fileName: file.name,
+                    size: file.size,
+                    enabled: true,
+                };
+                settings.localFontsMeta.push(meta);
+                await loadLocalFont(meta);
+                successCount++;
+            } catch (err) {
+                console.error('[ST-FontManager] 保存本地字体失败:', err);
+                showToast(`导入失败：${file.name}`);
             }
-        };
+        }
+        if (successCount > 0) {
+            uiState.fontAddDrawer = null;
+            scheduleSave();
+            renderPanelBody();
+            showToast(`成功导入 ${successCount} 个本地字体`);
+        }
+    };
 
-        uploadBox.addEventListener('click', () => fileInput.click());
+    bodyEl.querySelector('#stfm-toggle-local-drawer')?.addEventListener('click', () => {
+        // 移动端直接调起文件选择，桌面端也可展开拖拽区
+        if (window.innerWidth <= 520 && fileInput) {
+            fileInput.click();
+            return;
+        }
+        uiState.fontAddDrawer = uiState.fontAddDrawer === 'local' ? null : 'local';
+        renderPanelBody();
+    });
+
+    bodyEl.querySelector('#stfm-toggle-css-drawer')?.addEventListener('click', () => {
+        uiState.fontAddDrawer = uiState.fontAddDrawer === 'css' ? null : 'css';
+        renderPanelBody();
+    });
+
+    if (fileInput) {
         fileInput.addEventListener('change', () => {
             handleFiles(fileInput.files);
             fileInput.value = '';
         });
+    }
+
+    const uploadBox = bodyEl.querySelector('#stfm-upload-box');
+    if (uploadBox && fileInput) {
+        uploadBox.addEventListener('click', () => fileInput.click());
         uploadBox.addEventListener('dragover', (e) => {
             e.preventDefault();
             uploadBox.classList.add('dragover');
@@ -1177,6 +1229,7 @@ function bindPanelBodyEvents(bodyEl) {
             };
             settings.cssFonts.push(item);
             await loadCssOrRemoteFont(item);
+            uiState.fontAddDrawer = null;
             scheduleSave();
             renderPanelBody();
             showToast(`已导入网络字体：${displayName}`);
@@ -1652,6 +1705,9 @@ async function init() {
     }
 
     settings = mergeSettings(ctx.extensionSettings[EXTENSION_KEY]);
+    // 字体库已移除冗余开关，确保所有已导入字体始终可用
+    for (const f of (settings.localFontsMeta || [])) f.enabled = true;
+    for (const f of (settings.cssFonts || [])) f.enabled = true;
     ctx.extensionSettings[EXTENSION_KEY] = settings;
 
     mountMagicWandMenuItem();

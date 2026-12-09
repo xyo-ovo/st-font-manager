@@ -542,6 +542,224 @@
     transform: scale(0.9) !important;
 }
 
+/* 表单两列紧凑网格（左字体 + 右粗细） */
+#stfm-panel .stfm-grid-font {
+    display: grid !important;
+    grid-template-columns: 1.5fr 1fr !important;
+    gap: 8px !important;
+    margin-bottom: 11px !important;
+}
+
+#stfm-panel .stfm-grid-font .stfm-field {
+    margin-bottom: 0 !important;
+}
+
+/* 自定义高颜值调色盘 */
+#stfm-panel .stfm-cp-trigger {
+    width: 34px !important;
+    height: 33px !important;
+    padding: 3px !important;
+    border-radius: 10px !important;
+    border: 1px solid var(--stfm-border-strong) !important;
+    background: var(--stfm-input-bg) !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    transition: border-color 0.15s !important;
+}
+
+#stfm-panel .stfm-cp-trigger:hover,
+#stfm-panel .stfm-cp-trigger.is-open {
+    border-color: var(--stfm-accent) !important;
+}
+
+#stfm-panel .stfm-cp-dot {
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 6px !important;
+    border: 1px solid rgba(0, 0, 0, 0.1) !important;
+    background-image: linear-gradient(45deg, #d8d2ca 25%, transparent 25%),
+        linear-gradient(-45deg, #d8d2ca 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #d8d2ca 75%),
+        linear-gradient(-45deg, transparent 75%, #d8d2ca 75%);
+    background-size: 8px 8px;
+    background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+    position: relative !important;
+    overflow: hidden !important;
+}
+
+#stfm-panel .stfm-cp-dot-fill {
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: 5px !important;
+}
+
+#stfm-panel .stfm-cp-panel {
+    margin-top: 8px !important;
+    padding: 10px !important;
+    border-radius: 12px !important;
+    background: var(--stfm-bg) !important;
+    border: 1px solid var(--stfm-border-strong) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    animation: stfmDropIn 0.15s ease !important;
+}
+
+#stfm-panel .stfm-cp-sv {
+    position: relative !important;
+    width: 100% !important;
+    height: 132px !important;
+    border-radius: 9px !important;
+    overflow: hidden !important;
+    cursor: crosshair !important;
+    touch-action: none !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+#stfm-panel .stfm-cp-sv-white {
+    position: absolute !important;
+    inset: 0 !important;
+    background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0)) !important;
+    pointer-events: none !important;
+}
+
+#stfm-panel .stfm-cp-sv-black {
+    position: absolute !important;
+    inset: 0 !important;
+    background: linear-gradient(to top, #000000, rgba(0, 0, 0, 0)) !important;
+    pointer-events: none !important;
+}
+
+#stfm-panel .stfm-cp-sv-thumb {
+    position: absolute !important;
+    width: 16px !important;
+    height: 16px !important;
+    border-radius: 50% !important;
+    border: 2.5px solid #ffffff !important;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.28) !important;
+    transform: translate(-50%, -50%) !important;
+    pointer-events: none !important;
+}
+
+#stfm-panel .stfm-cp-sliders {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 9px !important;
+}
+
+#stfm-panel .stfm-cp-bar {
+    position: relative !important;
+    width: 100% !important;
+    height: 12px !important;
+    border-radius: 99px !important;
+    cursor: pointer !important;
+    touch-action: none !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+#stfm-panel .stfm-cp-hue {
+    background: linear-gradient(to right, #ff4d4d 0%, #ffdb4d 17%, #4dff6b 33%, #4dffff 50%, #4d6bff 67%, #db4dff 83%, #ff4d4d 100%) !important;
+}
+
+#stfm-panel .stfm-cp-alpha {
+    background-image: linear-gradient(45deg, #ccc 25%, transparent 25%),
+        linear-gradient(-45deg, #ccc 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #ccc 75%),
+        linear-gradient(-45deg, transparent 75%, #ccc 75%) !important;
+    background-size: 8px 8px !important;
+    background-position: 0 0, 0 4px, 4px -4px, -4px 0 !important;
+    background-color: #ffffff !important;
+}
+
+#stfm-panel .stfm-cp-alpha-grad {
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: 99px !important;
+    pointer-events: none !important;
+}
+
+#stfm-panel .stfm-cp-bar-thumb {
+    position: absolute !important;
+    top: 50% !important;
+    width: 16px !important;
+    height: 16px !important;
+    border-radius: 50% !important;
+    background: #ffffff !important;
+    border: 2px solid var(--stfm-text) !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28) !important;
+    transform: translate(-50%, -50%) !important;
+    pointer-events: none !important;
+}
+
+#stfm-panel .stfm-cp-presets {
+    display: grid !important;
+    grid-template-columns: repeat(6, 1fr) !important;
+    gap: 7px !important;
+}
+
+#stfm-panel .stfm-cp-swatch {
+    width: 100% !important;
+    height: 22px !important;
+    border-radius: 7px !important;
+    border: 1px solid rgba(0, 0, 0, 0.12) !important;
+    cursor: pointer !important;
+    padding: 0 !important;
+    transition: transform 0.12s !important;
+}
+
+#stfm-panel .stfm-cp-swatch:hover {
+    transform: scale(1.08) !important;
+}
+
+/* 字体库顶部双快捷操作栏 */
+#stfm-panel .stfm-font-actions {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+    margin-bottom: 10px !important;
+}
+
+#stfm-panel .stfm-font-action-btn {
+    padding: 10px 10px !important;
+    border-radius: 12px !important;
+    border: 1px solid var(--stfm-border-strong) !important;
+    background: var(--stfm-card) !important;
+    color: var(--stfm-text) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    box-shadow: var(--stfm-card-shadow) !important;
+    transition: all 0.15s !important;
+}
+
+#stfm-panel .stfm-font-action-btn i {
+    color: var(--stfm-accent) !important;
+}
+
+#stfm-panel .stfm-font-action-btn:hover,
+#stfm-panel .stfm-font-action-btn.is-active {
+    border-color: var(--stfm-accent) !important;
+    background: var(--stfm-accent-soft) !important;
+    color: var(--stfm-accent) !important;
+}
+
+#stfm-panel .stfm-font-badge {
+    padding: 1.5px 6px !important;
+    border-radius: 5px !important;
+    background: var(--stfm-accent-soft) !important;
+    color: var(--stfm-accent) !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    flex-shrink: 0 !important;
+}
+
 /* 颜色选择器 */
 #stfm-panel .stfm-color-picker {
     -webkit-appearance: none !important;
