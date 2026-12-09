@@ -1,0 +1,12 @@
+{
+    "display_name": "字体管理 (Font Manager)",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "xyo-ovo",
+    "version": "1.0.0",
+    "homePage": "https://github.com/xyo-ovo/st-font-manager",
+    "auto_update": true
+}
