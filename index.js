@@ -106,6 +106,15 @@ function parseNumericForSlider(val, fallback) {
 }
 
 /**
+ * 纯自绘防污染开关 HTML（完全免疫酒馆 checkbox 样式污染）
+ */
+function renderToggleBtn(isOn, attrs, labelText = '') {
+    const btn = `<button type="button" role="switch" aria-checked="${isOn ? 'true' : 'false'}" class="stfm-toggle ${isOn ? 'is-on' : ''}" ${attrs}></button>`;
+    if (!labelText) return btn;
+    return `<span class="stfm-toggle-wrap">${btn}<span>${escapeHtml(labelText)}</span></span>`;
+}
+
+/**
  * 构建字体下拉选项 HTML（包含本地字体、CSS/远程字体、系统预设）
  */
 function buildFontOptionsHtml(currentVal) {
@@ -142,7 +151,6 @@ function buildFontOptionsHtml(currentVal) {
     }
     parts.push('</optgroup>');
 
-    // 如果当前值是自定义字体名且不在列表里，保留一个选项防止丢失
     const allValues = new Set([
         '',
         ...localFonts.map(f => f.fontFamily),
@@ -161,7 +169,7 @@ function buildFontOptionsHtml(currentVal) {
  */
 function buildStyleFieldsHtml(styleObj, prefix) {
     const colorVal = styleObj.color || '';
-    const colorPickerVal = /^#[0-9a-fA-F]{6}$/.test(colorVal) ? colorVal : '#ffffff';
+    const colorPickerVal = /^#[0-9a-fA-F]{6}$/.test(colorVal) ? colorVal : '#7c6ae6';
     const sizeNum = parseNumericForSlider(styleObj.fontSize, 16);
     const spacingNum = parseNumericForSlider(styleObj.letterSpacing, 0);
 
@@ -177,7 +185,7 @@ function buildStyleFieldsHtml(styleObj, prefix) {
             </div>
             <div class="stfm-row">
                 <input type="color" class="stfm-color-picker" data-style-bind="${prefix}:color:picker" value="${colorPickerVal}">
-                <input type="text" class="stfm-input" data-style-bind="${prefix}:color:text" value="${escapeHtml(colorVal)}" placeholder="如 #f5c2e7 或 rgba(...)">
+                <input type="text" class="stfm-input" data-style-bind="${prefix}:color:text" value="${escapeHtml(colorVal)}" placeholder="如 #7c6ae6 或 rgba(...)">
             </div>
         </div>
 
@@ -250,7 +258,7 @@ function renderStylesTabHtml() {
         const metaMap = {
             global: {
                 title: '全局样式',
-                hint: '作用于整个酒馆页面的基础文字（自动保护图标与本悬浮窗，不会导致图标变方块）。',
+                hint: '作用于整个酒馆基础文字（自动保护图标与本悬浮窗，不会导致图标变方块）。',
             },
             page: {
                 title: '页面 / UI 样式',
@@ -270,10 +278,7 @@ function renderStylesTabHtml() {
                     <span class="stfm-card-title">${meta.title}</span>
                     <div class="stfm-row">
                         <button type="button" class="stfm-btn stfm-btn-xs" data-reset-scope="${uiState.scopeTab}">重置</button>
-                        <label class="stfm-switch">
-                            <input type="checkbox" data-toggle-scope="${uiState.scopeTab}" ${cur.enabled ? 'checked' : ''}>
-                            <span>启用</span>
-                        </label>
+                        ${renderToggleBtn(cur.enabled, `data-toggle-scope="${uiState.scopeTab}"`, '启用')}
                     </div>
                 </div>
                 <div class="stfm-hint">${meta.hint}</div>
@@ -283,10 +288,10 @@ function renderStylesTabHtml() {
     } else if (uiState.scopeTab === 'dialogue') {
         const dlg = settings.dialogue;
         const pairsHtml = (dlg.pairs || []).map(p => `
-            <label class="stfm-pair-item">
-                <input type="checkbox" data-toggle-dlg-pair="${escapeHtml(p.id)}" ${p.enabled ? 'checked' : ''}>
+            <button type="button" class="stfm-chip ${p.enabled ? 'is-on' : ''}" data-toggle-dlg-pair="${escapeHtml(p.id)}">
                 <span>${escapeHtml(p.label)}</span>
-            </label>
+                <span class="stfm-chip-check">${p.enabled ? '<i class="fa-solid fa-check"></i>' : ''}</span>
+            </button>
         `).join('');
 
         contentHtml = `
@@ -295,14 +300,11 @@ function renderStylesTabHtml() {
                     <span class="stfm-card-title">对话样式（引号符号）</span>
                     <div class="stfm-row">
                         <button type="button" class="stfm-btn stfm-btn-xs" data-reset-scope="dialogue">重置</button>
-                        <label class="stfm-switch">
-                            <input type="checkbox" data-toggle-scope="dialogue" ${dlg.enabled ? 'checked' : ''}>
-                            <span>启用</span>
-                        </label>
+                        ${renderToggleBtn(dlg.enabled, 'data-toggle-scope="dialogue"', '启用')}
                     </div>
                 </div>
                 <div class="stfm-hint">自动识别所选对话引号（同时兼容酒馆原生 &lt;q&gt; 标签），调色/改字号时零卡顿实时预览。</div>
-                <div class="stfm-pair-grid">${pairsHtml}</div>
+                <div class="stfm-chip-grid">${pairsHtml}</div>
                 ${buildStyleFieldsHtml(dlg, 'dialogue')}
             </div>
         `;
@@ -321,13 +323,11 @@ function renderStylesTabHtml() {
                         <div class="stfm-sym-head" data-sym-expand="${escapeHtml(sym.id)}">
                             <div class="stfm-row" style="min-width:0;flex:1;">
                                 <span class="stfm-sym-badge">${escapeHtml(badge)}</span>
-                                <span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(sym.name || '未命名规则')}</span>
+                                <span class="stfm-sym-name">${escapeHtml(sym.name || '未命名规则')}</span>
                             </div>
-                            <div class="stfm-row" onclick="event.stopPropagation()">
-                                <label class="stfm-switch">
-                                    <input type="checkbox" data-sym-toggle="${escapeHtml(sym.id)}" ${sym.enabled ? 'checked' : ''}>
-                                </label>
-                                <button type="button" class="stfm-icon-btn" style="width:24px;height:24px;font-size:11px;" data-sym-expand="${escapeHtml(sym.id)}" title="展开/收起">
+                            <div class="stfm-row" data-stop-prop="1">
+                                ${renderToggleBtn(sym.enabled, `data-sym-toggle="${escapeHtml(sym.id)}"`)}
+                                <button type="button" class="stfm-icon-btn" style="width:24px !important;height:24px !important;font-size:11px !important;" data-sym-expand="${escapeHtml(sym.id)}" title="展开/收起">
                                     <i class="fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i>
                                 </button>
                             </div>
@@ -338,7 +338,7 @@ function renderStylesTabHtml() {
                                     <div class="stfm-field-label"><span>规则名称</span></div>
                                     <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:name" value="${escapeHtml(sym.name)}" placeholder="如：心理描写 / 系统提示">
                                 </div>
-                                <div class="stfm-row" style="margin-bottom:9px;">
+                                <div class="stfm-row" style="margin-bottom:10px;">
                                     <div class="stfm-field" style="flex:1;margin-bottom:0;">
                                         <div class="stfm-field-label"><span>左符号</span></div>
                                         <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:open" value="${escapeHtml(sym.open)}" placeholder="如 * 或 【">
@@ -349,13 +349,13 @@ function renderStylesTabHtml() {
                                     </div>
                                 </div>
                                 ${isMdCapable ? `
-                                    <label class="stfm-pair-item" style="margin-bottom:9px;">
-                                        <input type="checkbox" data-sym-md="${escapeHtml(sym.id)}" ${sym.matchMarkdown ? 'checked' : ''}>
-                                        <span>同时匹配酒馆 Markdown 渲染标签（*→斜体 / **→粗体）</span>
-                                    </label>
+                                    <button type="button" class="stfm-chip ${sym.matchMarkdown ? 'is-on' : ''}" data-sym-md="${escapeHtml(sym.id)}" style="width:100% !important;margin-bottom:10px !important;">
+                                        <span>同时匹配酒馆 Markdown 标签（*→斜体 / **→粗体）</span>
+                                        <span class="stfm-chip-check">${sym.matchMarkdown ? '<i class="fa-solid fa-check"></i>' : ''}</span>
+                                    </button>
                                 ` : ''}
                                 ${buildStyleFieldsHtml(sym, `sym.${sym.id}`)}
-                                <div class="stfm-row" style="justify-content:flex-end;margin-top:10px;">
+                                <div class="stfm-row" style="justify-content:flex-end;margin-top:11px;">
                                     <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-sym-delete="${escapeHtml(sym.id)}">
                                         <i class="fa-solid fa-trash"></i> 删除规则
                                     </button>
@@ -367,8 +367,8 @@ function renderStylesTabHtml() {
             }).join('');
 
         contentHtml = `
-            <div class="stfm-row" style="justify-content:space-between;margin-bottom:8px;">
-                <span style="font-size:12px;opacity:0.8;">自定义符号包裹（如 *示例*、【示例】）</span>
+            <div class="stfm-row" style="justify-content:space-between;margin-bottom:9px;">
+                <span class="stfm-hint" style="margin:0 !important;">自定义符号包裹（如 *示例*、【示例】）</span>
                 <button type="button" class="stfm-btn stfm-btn-primary stfm-btn-xs" id="stfm-add-sym-btn">
                     <i class="fa-solid fa-plus"></i> 新增符号
                 </button>
@@ -391,15 +391,13 @@ function renderFontsTabHtml() {
     const cssList = settings.cssFonts || [];
 
     const localHtml = localList.length === 0
-        ? '<div class="stfm-hint">暂未上传本地字体。本地字体存在浏览器 IndexedDB 中，不会拖慢酒馆配置保存。</div>'
+        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未上传本地字体。本地字体存在浏览器 IndexedDB 中，不会拖慢酒馆配置保存。</div>'
         : localList.map(f => `
             <div class="stfm-font-item">
                 <div class="stfm-font-top">
                     <span class="stfm-font-name">${escapeHtml(f.name)}</span>
                     <div class="stfm-row">
-                        <label class="stfm-switch">
-                            <input type="checkbox" data-local-font-toggle="${escapeHtml(f.id)}" ${f.enabled ? 'checked' : ''}>
-                        </label>
+                        ${renderToggleBtn(f.enabled, `data-local-font-toggle="${escapeHtml(f.id)}"`)}
                         <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-local-font-del="${escapeHtml(f.id)}" title="删除">
                             <i class="fa-solid fa-trash"></i>
                         </button>
@@ -413,15 +411,13 @@ function renderFontsTabHtml() {
         `).join('');
 
     const cssHtml = cssList.length === 0
-        ? '<div class="stfm-hint">暂未导入 CSS / 网络字体链接。支持 Google Fonts、中文网字计划、以及 .woff2/.ttf/.otf 直链。</div>'
+        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未导入 CSS / 网络字体链接。支持 Google Fonts、中文网字计划、以及 .woff2/.ttf/.otf 直链。</div>'
         : cssList.map(f => `
             <div class="stfm-font-item">
                 <div class="stfm-font-top">
                     <span class="stfm-font-name">${escapeHtml(f.name || f.fontFamily)}</span>
                     <div class="stfm-row">
-                        <label class="stfm-switch">
-                            <input type="checkbox" data-css-font-toggle="${escapeHtml(f.id)}" ${f.enabled ? 'checked' : ''}>
-                        </label>
+                        ${renderToggleBtn(f.enabled, `data-css-font-toggle="${escapeHtml(f.id)}"`)}
                         <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-css-font-del="${escapeHtml(f.id)}" title="删除">
                             <i class="fa-solid fa-trash"></i>
                         </button>
@@ -441,10 +437,10 @@ function renderFontsTabHtml() {
                 <span class="stfm-card-title"><i class="fa-solid fa-file-arrow-up"></i> 上传本地字体</span>
             </div>
             <div class="stfm-upload-box" id="stfm-upload-box">
-                <i class="fa-solid fa-cloud-arrow-up" style="font-size:20px;margin-bottom:6px;display:block;"></i>
+                <i class="fa-solid fa-cloud-arrow-up" style="font-size:20px;margin-bottom:6px;display:block;color:var(--stfm-accent);"></i>
                 <div>点击选择或拖拽字体文件到此处</div>
-                <div class="stfm-hint" style="margin-bottom:0;">支持 .ttf / .otf / .woff / .woff2（IndexedDB 离线存储，零卡顿）</div>
-                <input type="file" id="stfm-file-input" accept=".ttf,.otf,.woff,.woff2" multiple style="display:none;">
+                <div class="stfm-hint" style="margin:4px 0 0 0 !important;">支持 .ttf / .otf / .woff / .woff2（IndexedDB 离线存储，零卡顿）</div>
+                <input type="file" id="stfm-file-input" accept=".ttf,.otf,.woff,.woff2" multiple style="display:none !important;">
             </div>
         </div>
 
@@ -455,7 +451,7 @@ function renderFontsTabHtml() {
             <div class="stfm-field">
                 <div class="stfm-field-label"><span>CSS 链接或字体文件直链</span></div>
                 <div class="stfm-row">
-                    <input type="text" class="stfm-input" id="stfm-css-url" placeholder="https://fonts.googleapis.com/css2?... 或 .woff2 链接">
+                    <input type="text" class="stfm-input" id="stfm-css-url" placeholder="https://fonts.googleapis.com/css2?... 或 .woff2">
                     <button type="button" class="stfm-btn stfm-btn-xs" id="stfm-detect-family-btn" title="尝试自动识别 font-family">识别</button>
                 </div>
             </div>
@@ -463,7 +459,7 @@ function renderFontsTabHtml() {
                 <div class="stfm-field-label"><span>字体族名称 (font-family)</span></div>
                 <input type="text" class="stfm-input" id="stfm-css-family" placeholder="如：Noto Serif SC / LXGW WenKai">
             </div>
-            <button type="button" class="stfm-btn stfm-btn-primary" id="stfm-add-css-btn" style="width:100%;">
+            <button type="button" class="stfm-btn stfm-btn-primary" id="stfm-add-css-btn" style="width:100% !important;">
                 <i class="fa-solid fa-plus"></i> 添加网络字体
             </button>
         </div>
@@ -509,11 +505,9 @@ function renderPanelBody() {
     const bodyEl = document.getElementById('stfm-panel-body');
     if (!bodyEl) return;
 
-    // 保持滚动位置
     const prevScroll = bodyEl.scrollTop;
 
-    // 更新主标签高亮
-    document.querySelectorAll('.stfm-main-tab').forEach(btn => {
+    document.querySelectorAll('#stfm-panel .stfm-main-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.mainTab === uiState.mainTab);
     });
 
@@ -531,6 +525,11 @@ function renderPanelBody() {
  * 绑定内容区交互事件
  */
 function bindPanelBodyEvents(bodyEl) {
+    // 阻止冒泡容器
+    bodyEl.querySelectorAll('[data-stop-prop]').forEach(el => {
+        el.addEventListener('click', (e) => e.stopPropagation());
+    });
+
     // 子标签切换
     bodyEl.querySelectorAll('[data-scope-tab]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -539,15 +538,15 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 全局/页面/正文/对话 启用开关
-    bodyEl.querySelectorAll('[data-toggle-scope]').forEach(chk => {
-        chk.addEventListener('change', () => {
-            const key = chk.dataset.toggleScope;
+    // 全局/页面/正文/对话 启用开关（自定义 switch）
+    bodyEl.querySelectorAll('[data-toggle-scope]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const key = btn.dataset.toggleScope;
             if (key === 'dialogue') {
-                settings.dialogue.enabled = chk.checked;
+                settings.dialogue.enabled = !settings.dialogue.enabled;
                 refreshStylesAndSymbols(false);
             } else if (settings.scopes[key]) {
-                settings.scopes[key].enabled = chk.checked;
+                settings.scopes[key].enabled = !settings.scopes[key].enabled;
                 scheduleStyleRefresh();
             }
             scheduleSave();
@@ -571,15 +570,16 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 对话引号对勾选
-    bodyEl.querySelectorAll('[data-toggle-dlg-pair]').forEach(chk => {
-        chk.addEventListener('change', () => {
-            const pairId = chk.dataset.toggleDlgPair;
+    // 对话引号对药丸切换
+    bodyEl.querySelectorAll('[data-toggle-dlg-pair]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const pairId = btn.dataset.toggleDlgPair;
             const pair = (settings.dialogue.pairs || []).find(p => p.id === pairId);
             if (pair) {
-                pair.enabled = chk.checked;
+                pair.enabled = !pair.enabled;
                 refreshStylesAndSymbols(false);
                 scheduleSave();
+                renderPanelBody();
             }
         });
     });
@@ -592,7 +592,6 @@ function bindPanelBodyEvents(bodyEl) {
 
         const handleUpdate = (newVal) => {
             target[field] = newVal;
-            // 如果用户主动修改了属性且尚未开启，自动帮忙开启更顺手
             if (newVal && !target.enabled) {
                 target.enabled = true;
                 if (prefix === 'dialogue' || prefix.startsWith('sym.')) {
@@ -688,11 +687,11 @@ function bindPanelBodyEvents(bodyEl) {
     });
 
     // 开关自定义符号
-    bodyEl.querySelectorAll('[data-sym-toggle]').forEach(chk => {
-        chk.addEventListener('change', () => {
-            const sym = (settings.customSymbols || []).find(s => s.id === chk.dataset.symToggle);
+    bodyEl.querySelectorAll('[data-sym-toggle]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = (settings.customSymbols || []).find(s => s.id === btn.dataset.symToggle);
             if (sym) {
-                sym.enabled = chk.checked;
+                sym.enabled = !sym.enabled;
                 refreshStylesAndSymbols(false);
                 scheduleSave();
                 renderPanelBody();
@@ -716,13 +715,14 @@ function bindPanelBodyEvents(bodyEl) {
     });
 
     // Markdown 兼容开关
-    bodyEl.querySelectorAll('[data-sym-md]').forEach(chk => {
-        chk.addEventListener('change', () => {
-            const sym = (settings.customSymbols || []).find(s => s.id === chk.dataset.symMd);
+    bodyEl.querySelectorAll('[data-sym-md]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = (settings.customSymbols || []).find(s => s.id === btn.dataset.symMd);
             if (sym) {
-                sym.matchMarkdown = chk.checked;
+                sym.matchMarkdown = !sym.matchMarkdown;
                 scheduleStyleRefresh();
                 scheduleSave();
+                renderPanelBody();
             }
         });
     });
@@ -754,7 +754,6 @@ function bindPanelBodyEvents(bodyEl) {
                 }
                 const id = genId('localfont');
                 const cleanName = cleanFontNameFromFile(file.name);
-                // 保证 fontFamily 唯一
                 const fontFamily = `STFM_${cleanName.replace(/\s+/g, '_')}_${id.slice(-4)}`;
                 try {
                     await saveLocalFontToDB(id, file);
@@ -801,11 +800,11 @@ function bindPanelBodyEvents(bodyEl) {
     }
 
     // 本地字体开关 & 删除
-    bodyEl.querySelectorAll('[data-local-font-toggle]').forEach(chk => {
-        chk.addEventListener('change', async () => {
-            const meta = (settings.localFontsMeta || []).find(f => f.id === chk.dataset.localFontToggle);
+    bodyEl.querySelectorAll('[data-local-font-toggle]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const meta = (settings.localFontsMeta || []).find(f => f.id === btn.dataset.localFontToggle);
             if (!meta) return;
-            meta.enabled = chk.checked;
+            meta.enabled = !meta.enabled;
             if (meta.enabled) {
                 await loadLocalFont(meta);
             } else {
@@ -884,11 +883,11 @@ function bindPanelBodyEvents(bodyEl) {
     }
 
     // CSS 字体开关 & 删除
-    bodyEl.querySelectorAll('[data-css-font-toggle]').forEach(chk => {
-        chk.addEventListener('change', async () => {
-            const item = (settings.cssFonts || []).find(f => f.id === chk.dataset.cssFontToggle);
+    bodyEl.querySelectorAll('[data-css-font-toggle]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const item = (settings.cssFonts || []).find(f => f.id === btn.dataset.cssFontToggle);
             if (!item) return;
-            item.enabled = chk.checked;
+            item.enabled = !item.enabled;
             if (item.enabled) {
                 await loadCssOrRemoteFont(item);
             } else {
@@ -911,6 +910,21 @@ function bindPanelBodyEvents(bodyEl) {
     });
 }
 
+function applyPanelTheme(theme) {
+    const t = theme === 'dark' ? 'dark' : 'light';
+    const panel = document.getElementById('stfm-panel');
+    const mini = document.getElementById('stfm-mini-btn');
+    const themeBtn = document.getElementById('stfm-theme-btn');
+    if (panel) panel.setAttribute('data-stfm-theme', t);
+    if (mini) mini.setAttribute('data-stfm-theme', t);
+    if (themeBtn) {
+        themeBtn.innerHTML = t === 'dark'
+            ? '<i class="fa-solid fa-sun"></i>'
+            : '<i class="fa-solid fa-moon"></i>';
+        themeBtn.title = t === 'dark' ? '切换浅色奶油面板' : '切换深色丝绒面板';
+    }
+}
+
 /**
  * 创建悬浮窗和最小化小胶囊
  */
@@ -920,29 +934,32 @@ function createFloatingPanel() {
     const panel = document.createElement('div');
     panel.id = 'stfm-panel';
     panel.className = 'stfm-hidden';
-    if (settings.panel.blur) panel.classList.add('stfm-blur');
-    panel.style.setProperty('--stfm-opacity', String(settings.panel.opacity ?? 0.92));
+    const initTheme = settings.panel.theme === 'dark' ? 'dark' : 'light';
+    panel.setAttribute('data-stfm-theme', initTheme);
+    panel.style.setProperty('--stfm-opacity', String(settings.panel.opacity ?? 0.96));
 
-    if (typeof settings.panel.x === 'number' && typeof settings.panel.y === 'number') {
-        const clampedX = Math.max(8, Math.min(window.innerWidth - 120, settings.panel.x));
+    // 仅桌面端还原精确位置；移动端默认左右居中避免跑偏
+    if (window.innerWidth > 520 && typeof settings.panel.x === 'number' && typeof settings.panel.y === 'number') {
+        const clampedX = Math.max(8, Math.min(window.innerWidth - 160, settings.panel.x));
         const clampedY = Math.max(8, Math.min(window.innerHeight - 80, settings.panel.y));
         panel.style.left = `${clampedX}px`;
         panel.style.top = `${clampedY}px`;
         panel.style.right = 'auto';
     }
 
-    const opacityPct = Math.round((settings.panel.opacity ?? 0.92) * 100);
+    const opacityPct = Math.round((settings.panel.opacity ?? 0.96) * 100);
 
     panel.innerHTML = `
         <div class="stfm-header" id="stfm-drag-handle">
             <div class="stfm-title-wrap">
-                <i class="fa-solid fa-font"></i>
+                <span class="stfm-title-badge"><i class="fa-solid fa-font"></i></span>
                 <span>字体管理</span>
             </div>
-            <div class="stfm-header-actions" onclick="event.stopPropagation()">
-                <label class="stfm-switch" title="总开关（一键对比效果）">
-                    <input type="checkbox" id="stfm-master-toggle" ${settings.enabled ? 'checked' : ''}>
-                </label>
+            <div class="stfm-header-actions" id="stfm-header-actions">
+                ${renderToggleBtn(settings.enabled, 'id="stfm-master-toggle" title="总开关（一键对比效果）"')}
+                <button type="button" class="stfm-icon-btn" id="stfm-theme-btn" title="切换面板明暗主题">
+                    <i class="fa-solid ${initTheme === 'dark' ? 'fa-sun' : 'fa-moon'}"></i>
+                </button>
                 <button type="button" class="stfm-icon-btn" id="stfm-min-btn" title="收起为悬浮胶囊">
                     <i class="fa-solid fa-minus"></i>
                 </button>
@@ -953,8 +970,8 @@ function createFloatingPanel() {
         </div>
 
         <div class="stfm-opacity-bar">
-            <label for="stfm-opacity-slider"><i class="fa-solid fa-eye"></i> 透明度</label>
-            <input type="range" id="stfm-opacity-slider" min="15" max="100" step="1" value="${opacityPct}">
+            <span class="stfm-opacity-label"><i class="fa-solid fa-eye"></i> 透明度</span>
+            <input type="range" class="stfm-range" id="stfm-opacity-slider" min="15" max="100" step="1" value="${opacityPct}">
             <span class="stfm-opacity-val" id="stfm-opacity-val">${opacityPct}%</span>
             <button type="button" class="stfm-peek-btn" id="stfm-peek-btn" title="按住瞬间透明看后面效果">按住透视</button>
         </div>
@@ -978,8 +995,11 @@ function createFloatingPanel() {
     miniBtn.id = 'stfm-mini-btn';
     miniBtn.type = 'button';
     miniBtn.className = 'stfm-hidden';
+    miniBtn.setAttribute('data-stfm-theme', initTheme);
     miniBtn.innerHTML = '<i class="fa-solid fa-font"></i><span>字体</span>';
     document.body.appendChild(miniBtn);
+
+    panel.querySelector('#stfm-header-actions')?.addEventListener('click', (e) => e.stopPropagation());
 
     // 主标签切换
     panel.querySelectorAll('.stfm-main-tab').forEach(btn => {
@@ -991,11 +1011,21 @@ function createFloatingPanel() {
 
     // 总开关
     const masterToggle = panel.querySelector('#stfm-master-toggle');
-    masterToggle.addEventListener('change', () => {
-        settings.enabled = masterToggle.checked;
+    masterToggle.addEventListener('click', () => {
+        settings.enabled = !settings.enabled;
+        masterToggle.classList.toggle('is-on', settings.enabled);
+        masterToggle.setAttribute('aria-checked', settings.enabled ? 'true' : 'false');
         refreshStylesAndSymbols(false);
         scheduleSave();
         syncDrawerToggle();
+    });
+
+    // 面板明暗主题切换（浅色奶油 / 深色丝绒）
+    const themeBtn = panel.querySelector('#stfm-theme-btn');
+    themeBtn.addEventListener('click', () => {
+        settings.panel.theme = settings.panel.theme === 'dark' ? 'light' : 'dark';
+        applyPanelTheme(settings.panel.theme);
+        scheduleSave();
     });
 
     // 透明度滑块（实时透视看效果）
@@ -1037,7 +1067,7 @@ function createFloatingPanel() {
         openFloatingPanel();
     });
 
-    // 拖拽支持（桌面 + 移动端）
+    // 拖拽支持（桌面 + 移动端，保持固定宽度不抖动）
     makeDraggable(panel, panel.querySelector('#stfm-drag-handle'), (x, y) => {
         settings.panel.x = x;
         settings.panel.y = y;
@@ -1136,7 +1166,6 @@ function mountMagicWandMenuItem() {
         <span>字体管理</span>
     `;
     item.addEventListener('click', () => {
-        // 关闭魔法棒菜单并切换悬浮窗
         if (typeof jQuery !== 'undefined') {
             jQuery('#extensionsMenu').hide();
         } else {
@@ -1180,7 +1209,10 @@ function mountExtensionDrawer() {
     wrapper.querySelector('#stfm-drawer-enable')?.addEventListener('change', (e) => {
         settings.enabled = e.target.checked;
         const master = document.getElementById('stfm-master-toggle');
-        if (master) master.checked = settings.enabled;
+        if (master) {
+            master.classList.toggle('is-on', settings.enabled);
+            master.setAttribute('aria-checked', settings.enabled ? 'true' : 'false');
+        }
         refreshStylesAndSymbols(false);
         scheduleSave();
     });
@@ -1206,7 +1238,6 @@ function bindSTEvents() {
 
     const onSingleMsg = (mesId) => {
         if (!settings.enabled) return;
-        // 延迟一帧，确保酒馆其他渲染（如 Markdown/正则）已完成
         requestAnimationFrame(() => processMessageById(mesId, settings, true));
     };
 
@@ -1258,17 +1289,12 @@ async function init() {
     settings = mergeSettings(ctx.extensionSettings[EXTENSION_KEY]);
     ctx.extensionSettings[EXTENSION_KEY] = settings;
 
-    // 1. 立即挂载入口按钮
     mountMagicWandMenuItem();
     mountExtensionDrawer();
 
-    // 2. 立即注入 CSS（零阻塞）
     applyDynamicStyles(settings);
-
-    // 3. 异步并发加载本地 IndexedDB 字体与外部 CSS 字体
     syncAllFonts(settings);
 
-    // 4. 绑定事件并时间切片处理当前聊天消息
     bindSTEvents();
     processAllMessagesSliced(settings, false);
 

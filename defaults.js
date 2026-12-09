@@ -39,8 +39,9 @@ export function createDefaultSettings() {
     return {
         enabled: true,
         panel: {
-            opacity: 0.92,
+            opacity: 0.96,
             blur: true,
+            theme: 'light', // 'light' | 'dark'
             x: null,
             y: null,
             minimized: false,
