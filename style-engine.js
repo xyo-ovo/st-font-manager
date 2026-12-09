@@ -59,18 +59,16 @@ function buildDeclarations(styleObj, { important = true, includeFont = true } = 
 function normalizeCustomTagSelector(raw) {
     let s = (raw || '').trim();
     if (!s) return '';
-    // 允许用户顺手写 <status> 或 <status-bar>
     if (/^<\s*[a-zA-Z][a-zA-Z0-9_-]*\s*>$/.test(s)) {
         s = s.replace(/^<\s*|\s*>$/g, '');
     }
-    // 防止注入分号或大括号破坏 CSS
     if (/[{};]/.test(s)) return '';
     return s;
 }
 
 /**
- * 生成整套动态 CSS 并注入 <head>
- * 拖动滑块、调色时仅更新此 <style> 标签，零 DOM 遍历，完全不卡顿
+ * 生成极简高性能动态 CSS 并注入 <head>
+ * 性能设计：彻底避免全页深层 :not(...) 通配扫描，优先利用 CSS 原生继承，大幅降低移动端 Recalculate Style 耗时
  */
 export function applyDynamicStyles(settings) {
     let styleEl = document.getElementById(STYLE_EL_ID);
@@ -87,34 +85,44 @@ export function applyDynamicStyles(settings) {
 
     const rules = [];
 
-    // 1. 全局 (Global) —— 排除插件面板 & FontAwesome 图标
+    // 1. 全局 (Global) —— 利用 body 继承 + 表单控件，零全页通配开销，天然不伤图标和 #stfm-panel
     const globalStyle = settings.scopes?.global;
     if (globalStyle?.enabled) {
-        const declsWithFont = buildDeclarations(globalStyle, { important: true, includeFont: true });
-        if (declsWithFont) {
+        const decls = buildDeclarations(globalStyle, { important: true, includeFont: true });
+        if (decls) {
             rules.push(`
-body,
-body :is(p, span, div, a, li, td, th, label, button, input, textarea, select, h1, h2, h3, h4, h5, h6):not(#stfm-panel):not(#stfm-panel *):not(#stfm-mini-btn):not(#stfm-mini-btn *):not(.fa):not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.fa-light):not(.fa-thin):not(.fa-duotone):not(.fas):not(.far):not(.fab):not([class*="fa-"]) {
-    ${declsWithFont}
+body {
+    ${decls}
+}
+body > :not(#stfm-panel):not(#stfm-mini-btn) :where(button, input, textarea, select) {
+    ${decls}
 }`);
         }
     }
 
-    // 2. 页面 (Page / UI) —— 作用于酒馆界面 UI，不含聊天正文 .mes_text
+    // 2. 页面 (Page / UI) —— 仅定位顶层 UI 容器，零深层通配扫描
     const pageStyle = settings.scopes?.page;
     if (pageStyle?.enabled) {
         const pageDecls = buildDeclarations(pageStyle, { important: true, includeFont: true });
         if (pageDecls) {
             rules.push(`
-:is(#top-bar, #top-settings-holder, #left-nav-panel, #right-nav-panel, #sheld > #form_sheld, #send_form, #send_textarea, .drawer-content, .popup, .popup_content, .name_text, .mes_block > .ch_name, .menu_button, .list-group-item):not(#stfm-panel):not(#stfm-panel *):not(#stfm-mini-btn):not(#stfm-mini-btn *),
-:is(#top-bar, #top-settings-holder, #left-nav-panel, #right-nav-panel, #send_form, .drawer-content, .popup) :is(span, div, p, label, button, input, textarea, select, a, h1, h2, h3, h4, small):not(#stfm-panel):not(#stfm-panel *):not(.fa):not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.fas):not(.far):not(.fab):not([class*="fa-"]) {
+#top-bar,
+#top-settings-holder,
+#left-nav-panel,
+#right-nav-panel,
+#send_form,
+#send_textarea,
+.drawer-content,
+.popup,
+.name_text,
+.menu_button,
+.list-group-item {
     ${pageDecls}
 }`);
         }
     }
 
-    // 3. 正文 (Body / 聊天消息正文)
-    // 关键：仅作用于 .mes_text 自身及其直接普通段落子元素，绝不穿透正则生成的自定义 HTML 卡片（带 class/style 的 div/span 等）
+    // 3. 正文 (Body / 聊天消息正文) —— 仅作用于 .mes_text 继承与直接普通段落，不污染正则 HTML 卡片
     const bodyStyle = settings.scopes?.body;
     if (bodyStyle?.enabled) {
         const bodyDeclsSoft = buildDeclarations(bodyStyle, { important: false, includeFont: true });
@@ -125,15 +133,13 @@ body :is(p, span, div, a, li, td, th, label, button, input, textarea, select, h1
     ${bodyDeclsSoft}
 }
 #chat .mes .mes_text > p:not([class]):not([style]),
-#chat .mes .mes_text > ul:not([class]):not([style]) > li:not([class]):not([style]),
-#chat .mes .mes_text > ol:not([class]):not([style]) > li:not([class]):not([style]),
 #chat .mes .mes_text > blockquote:not([class]):not([style]) {
     ${bodyDeclsStrong}
 }`);
         }
     }
 
-    // 4. 对话 (Dialogue) —— 匹配包裹的 .stfm-dialogue 以及酒馆原生的 <q> 标签
+    // 4. 对话 (Dialogue) —— 匹配包裹的 .stfm-dialogue 以及酒馆原生 <q>
     const dlg = settings.dialogue;
     if (dlg?.enabled) {
         const dlgDecls = buildDeclarations(dlg, { important: true, includeFont: true });
@@ -176,7 +182,7 @@ ${selectors.join(',\n')} {
 }`);
     }
 
-    // 6. 自定义标签 / 选择器包裹 (Custom Tags —— 专为状态栏/正则卡片/特定HTML标签定制)
+    // 6. 自定义标签 / 选择器 (Custom Tags)
     const customTags = settings.customTags || [];
     for (const tagRule of customTags) {
         if (!tagRule || !tagRule.enabled) continue;
@@ -188,7 +194,7 @@ ${selectors.join(',\n')} {
 
         const selectors = [`#chat .mes .mes_text ${sel}`];
         if (tagRule.includeChildren !== false) {
-            selectors.push(`#chat .mes .mes_text ${sel} :not(.fa):not(.fa-solid):not(.fa-regular):not(.fa-brands):not([class*="fa-"])`);
+            selectors.push(`#chat .mes .mes_text ${sel} :not([class*="fa-"])`);
         }
 
         rules.push(`

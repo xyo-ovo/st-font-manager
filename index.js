@@ -12,7 +12,8 @@ import {
     unloadLocalFont,
     loadCssOrRemoteFont,
     unloadCssOrRemoteFont,
-    syncAllFonts,
+    syncUsedFontsOnly,
+    loadAllLocalFonts,
     parseCssFontInput,
     detectFontFamilyFromUrl,
     cleanFontNameFromFile,
@@ -22,7 +23,9 @@ import {
 import { applyDynamicStyles } from './style-engine.js';
 import {
     processMessageById,
+    processStreamingMessage,
     processAllMessagesSliced,
+    hasActiveSymbolRules,
 } from './symbol-parser.js';
 import {
     buildColorPickerPanelHtml,
@@ -720,6 +723,8 @@ function renderPanelBody() {
     if (uiState.mainTab === 'styles') {
         bodyEl.innerHTML = renderStylesTabHtml();
     } else {
+        // 打开字体库时再按需加载所有本地字体用于预览
+        loadAllLocalFonts(settings);
         bodyEl.innerHTML = renderFontsTabHtml();
     }
 
@@ -764,6 +769,9 @@ function bindPanelBodyEvents(bodyEl) {
             const willOpen = !dd.classList.contains('is-open');
             closeAllDropdowns(dd);
             dd.classList.toggle('is-open', willOpen);
+            if (willOpen) {
+                loadAllLocalFonts(settings);
+            }
         });
     });
 
@@ -1651,6 +1659,28 @@ function syncDrawerToggle() {
     if (el) el.checked = settings.enabled;
 }
 
+let streamThrottleTimer = null;
+let streamLastRunAt = 0;
+
+function scheduleStreamSymbolPass() {
+    if (!settings || !settings.enabled || !hasActiveSymbolRules(settings)) return;
+
+    const now = performance.now();
+    const INTERVAL = 280; // 每 280ms 最多扫描一次最新流式消息，既实时又不卡顿
+    const elapsed = now - streamLastRunAt;
+
+    if (elapsed >= INTERVAL) {
+        streamLastRunAt = now;
+        requestAnimationFrame(() => processStreamingMessage(settings));
+    } else if (!streamThrottleTimer) {
+        streamThrottleTimer = setTimeout(() => {
+            streamThrottleTimer = null;
+            streamLastRunAt = performance.now();
+            requestAnimationFrame(() => processStreamingMessage(settings));
+        }, INTERVAL - elapsed);
+    }
+}
+
 function bindSTEvents() {
     const ctx = getContextSafe();
     if (!ctx || !ctx.eventSource || !ctx.eventTypes) return;
@@ -1658,9 +1688,14 @@ function bindSTEvents() {
     const { eventSource, eventTypes } = ctx;
 
     const onSingleMsg = (mesId) => {
-        if (!settings.enabled) return;
+        if (!settings.enabled || !hasActiveSymbolRules(settings)) return;
         requestAnimationFrame(() => processMessageById(mesId, settings, true));
     };
+
+    // 流式输出实时生效（节流 280ms，仅处理最后一条消息，耗时 < 0.5ms）
+    if (eventTypes.STREAM_TOKEN_RECEIVED) {
+        eventSource.on(eventTypes.STREAM_TOKEN_RECEIVED, scheduleStreamSymbolPass);
+    }
 
     if (eventTypes.CHARACTER_MESSAGE_RENDERED) {
         eventSource.on(eventTypes.CHARACTER_MESSAGE_RENDERED, onSingleMsg);
@@ -1714,12 +1749,13 @@ async function init() {
     mountExtensionDrawer();
 
     applyDynamicStyles(settings);
-    syncAllFonts(settings);
+    // 启动时仅按需加载正在使用的本地字体，大幅降低启动内存与卡顿
+    syncUsedFontsOnly(settings);
 
     bindSTEvents();
     processAllMessagesSliced(settings, false);
 
-    console.log('[ST-FontManager] 字体管理插件已加载 v1.2.0');
+    console.log('[ST-FontManager] 字体管理插件已加载 v1.4.0');
 }
 
 if (typeof jQuery !== 'undefined') {

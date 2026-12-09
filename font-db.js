@@ -198,44 +198,70 @@ export function unloadCssOrRemoteFont(id) {
 }
 
 /**
- * 同步加载配置中所有已启用的字体（并发异步，零阻塞）
+ * 收集当前所有已启用样式中实际使用到的 fontFamily 集合
  */
-export async function syncAllFonts(settings) {
-    const activeLocalIds = new Set();
-    const activeCssIds = new Set();
+export function collectUsedFontFamilies(settings) {
+    const used = new Set();
+    if (!settings || !settings.enabled) return used;
 
+    const addIf = (obj) => {
+        if (obj?.enabled && obj.fontFamily) used.add(obj.fontFamily.trim());
+    };
+
+    addIf(settings.scopes?.global);
+    addIf(settings.scopes?.page);
+    addIf(settings.scopes?.body);
+    addIf(settings.dialogue);
+    for (const s of (settings.customSymbols || [])) addIf(s);
+    for (const t of (settings.customTags || [])) addIf(t);
+    return used;
+}
+
+/**
+ * 仅加载当前样式正在使用的本地字体 + 外部 CSS 字体（按需加载，大字体不拖慢启动）
+ */
+export async function syncUsedFontsOnly(settings) {
+    const usedFamilies = collectUsedFontFamilies(settings);
     const tasks = [];
 
     for (const meta of (settings.localFontsMeta || [])) {
-        if (meta.enabled) {
-            activeLocalIds.add(meta.id);
+        if (meta.enabled !== false && usedFamilies.has(meta.fontFamily)) {
             tasks.push(loadLocalFont(meta));
-        } else {
-            unloadLocalFont(meta.id);
         }
     }
 
-    for (const id of Array.from(loadedFontFaces.keys())) {
-        if (!activeLocalIds.has(id)) unloadLocalFont(id);
-    }
-
     for (const item of (settings.cssFonts || [])) {
-        if (item.enabled) {
-            activeCssIds.add(item.id);
+        if (item.enabled !== false) {
             tasks.push(loadCssOrRemoteFont(item));
         } else {
             unloadCssOrRemoteFont(item.id);
         }
     }
 
-    for (const id of Array.from(loadedLinkEls.keys())) {
-        if (!activeCssIds.has(id)) unloadCssOrRemoteFont(id);
-    }
-    for (const id of Array.from(loadedRemoteFaces.keys())) {
-        if (!activeCssIds.has(id)) unloadCssOrRemoteFont(id);
-    }
-
     await Promise.allSettled(tasks);
+}
+
+/**
+ * 加载所有本地字体（在用户打开字体库或字体下拉预览时按需触发）
+ */
+export async function loadAllLocalFonts(settings) {
+    const tasks = [];
+    for (const meta of (settings.localFontsMeta || [])) {
+        if (meta.enabled !== false && !loadedFontFaces.has(meta.id)) {
+            tasks.push(loadLocalFont(meta));
+        }
+    }
+    if (tasks.length > 0) {
+        await Promise.allSettled(tasks);
+    }
+}
+
+/**
+ * 同步加载配置中所有已启用的字体（并发异步，零阻塞）
+ */
+export async function syncAllFonts(settings) {
+    await syncUsedFontsOnly(settings);
+    await loadAllLocalFonts(settings);
 }
 
 /**

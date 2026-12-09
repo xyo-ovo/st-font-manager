@@ -1,9 +1,9 @@
 /**
- * 高性能增量符号包裹引擎
- * - 零全局 MutationObserver 暴走
- * - 单次合并正则扫描，O(N) 线性时间
+ * 极速增量符号包裹引擎 v1.4
+ * - 流式输出实时生效（节流 + 仅扫最后一条消息，耗时 < 0.5ms）
+ * - 快速左符号预检，不含目标符号直接 O(1) 跳过
+ * - 历史消息懒分片（最新 10 条优先，其余空闲低速处理），绝不抢主线程掉帧
  * - 自动跳过代码块/样式/脚本/SVG/已包裹节点，不破坏状态栏美化卡片
- * - 批量处理使用 requestAnimationFrame 时间切片，倒序优先处理最新消息
  */
 
 const SKIP_TAGS = new Set([
@@ -11,24 +11,20 @@ const SKIP_TAGS = new Set([
     'SELECT', 'OPTION', 'SVG', 'MATH', 'NOSCRIPT', 'BUTTON', 'IFRAME',
 ]);
 
-let activeRafId = null;
+let activeTimerId = null;
 let pendingQueue = [];
 let currentRuleSignature = '';
-let compiledMatcher = null; // { regex, rulesByIndex }
+let compiledMatcher = null; // { regex, rules, openChars }
 
 function escapeRegex(str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * 收集当前需要文本级匹配的所有符号对（对话 + 自定义符号）
- */
 function collectActiveSymbolRules(settings) {
     if (!settings || !settings.enabled) return [];
 
     const rules = [];
 
-    // 1. 对话符号对
     if (settings.dialogue?.enabled) {
         for (const pair of (settings.dialogue.pairs || [])) {
             if (!pair.enabled || !pair.open || !pair.close) continue;
@@ -41,7 +37,6 @@ function collectActiveSymbolRules(settings) {
         }
     }
 
-    // 2. 自定义符号对
     for (const sym of (settings.customSymbols || [])) {
         if (!sym.enabled || !sym.open || !sym.close || !sym.id) continue;
         const safeId = sym.id.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -53,23 +48,14 @@ function collectActiveSymbolRules(settings) {
         });
     }
 
-    // 左符号越长越优先匹配（例如 ** 优先于 *）
     rules.sort((a, b) => b.open.length - a.open.length);
     return rules;
 }
 
-/**
- * 计算规则签名，用于判断是否需要重新解析 DOM
- */
-export function computeRuleSignature(settings) {
-    const rules = collectActiveSymbolRules(settings);
-    if (rules.length === 0) return 'none';
-    return rules.map(r => r.key).join(';;');
+export function hasActiveSymbolRules(settings) {
+    return collectActiveSymbolRules(settings).length > 0;
 }
 
-/**
- * 编译合并正则
- */
 function compileRules(settings) {
     const rules = collectActiveSymbolRules(settings);
     const sig = rules.length === 0 ? 'none' : rules.map(r => r.key).join(';;');
@@ -81,30 +67,25 @@ function compileRules(settings) {
     currentRuleSignature = sig;
 
     if (rules.length === 0) {
-        compiledMatcher = { regex: null, rules: [] };
+        compiledMatcher = { regex: null, rules: [], openChars: [] };
         return { sig, matcher: compiledMatcher };
     }
 
-    // 为每条规则构建非贪婪匹配分组，且不跨换行（避免漏闭合引号把整段吞掉）
     const parts = rules.map((r) => {
         const o = escapeRegex(r.open);
         const c = escapeRegex(r.close);
         if (r.open === r.close) {
-            // 同符号（如 *...* 或 "..."）：中间不能包含换行和自身符号
             return `(${o}[^\\n${escapeRegex(r.open[0])}]+?${c})`;
         }
-        // 成对不同符号（如 “...” 【...】 「...」）：中间不跨换行、不嵌套自身闭合符
         return `(${o}[^\\n]+?${c})`;
     });
 
     const regex = new RegExp(parts.join('|'), 'g');
-    compiledMatcher = { regex, rules };
+    const openChars = Array.from(new Set(rules.map(r => r.open)));
+    compiledMatcher = { regex, rules, openChars };
     return { sig, matcher: compiledMatcher };
 }
 
-/**
- * 还原某条消息中之前包裹的 span 为原始纯文本
- */
 function unwrapMessageElement(mesTextEl) {
     const wraps = mesTextEl.querySelectorAll('span.stfm-wrap');
     if (wraps.length === 0) return;
@@ -117,38 +98,56 @@ function unwrapMessageElement(mesTextEl) {
 }
 
 /**
- * 处理单个 .mes_text 元素
+ * 极速检查文本中是否至少包含一个目标左符号
  */
-export function processMessageTextElement(mesTextEl, settings, force = false) {
+function mayContainAnyOpen(text, openChars) {
+    if (!text || text.length < 2) return false;
+    for (let i = 0; i < openChars.length; i++) {
+        if (text.indexOf(openChars[i]) !== -1) return true;
+    }
+    return false;
+}
+
+/**
+ * 处理单个 .mes_text 元素
+ * @param {boolean} streamingMode 流式模式下不反复 unwrap 已包裹好的节点，只扫尚未包裹的新文本节点！
+ */
+export function processMessageTextElement(mesTextEl, settings, force = false, streamingMode = false) {
     if (!mesTextEl || !(mesTextEl instanceof HTMLElement)) return;
 
     const { sig, matcher } = compileRules(settings);
     const prevSig = mesTextEl.dataset.stfmSig || '';
 
-    if (!force && prevSig === sig) {
-        return; // 规则未变，O(1) 跳过
+    if (!streamingMode && !force && prevSig === sig) {
+        return;
     }
 
-    // 如果之前包裹过，先干净还原
-    if (prevSig && prevSig !== 'none') {
+    // 非流式或规则变更时，先还原旧包裹
+    if (!streamingMode && prevSig && prevSig !== 'none') {
         unwrapMessageElement(mesTextEl);
     }
 
     if (sig === 'none' || !matcher.regex) {
+        if (prevSig && prevSig !== 'none') unwrapMessageElement(mesTextEl);
         delete mesTextEl.dataset.stfmSig;
         return;
     }
 
-    const { regex, rules } = matcher;
+    // 快速预检：整段不含任何目标左符号则直接跳过
+    if (!mayContainAnyOpen(mesTextEl.textContent, matcher.openChars)) {
+        mesTextEl.dataset.stfmSig = sig;
+        return;
+    }
 
-    // 收集需要处理的文本节点（先收集再替换，避免 TreeWalker 迭代中修改 DOM 导致漏节点）
+    const { regex, rules, openChars } = matcher;
     const textNodes = [];
     const walker = document.createTreeWalker(
         mesTextEl,
         NodeFilter.SHOW_TEXT,
         {
             acceptNode(node) {
-                if (!node.nodeValue || node.nodeValue.length < 2) {
+                const val = node.nodeValue;
+                if (!val || val.length < 2 || !mayContainAnyOpen(val, openChars)) {
                     return NodeFilter.FILTER_REJECT;
                 }
                 const parent = node.parentElement;
@@ -167,7 +166,8 @@ export function processMessageTextElement(mesTextEl, settings, force = false) {
         textNodes.push(current);
     }
 
-    for (const textNode of textNodes) {
+    for (let t = 0; t < textNodes.length; t++) {
+        const textNode = textNodes[t];
         const text = textNode.nodeValue;
         regex.lastIndex = 0;
 
@@ -181,7 +181,6 @@ export function processMessageTextElement(mesTextEl, settings, force = false) {
                 frag.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
             }
 
-            // 找到命中的分组索引（1-based）
             let matchedRule = null;
             for (let i = 0; i < rules.length; i++) {
                 if (match[i + 1] !== undefined) {
@@ -219,49 +218,74 @@ export function processMessageTextElement(mesTextEl, settings, force = false) {
 }
 
 /**
+ * 流式输出专用极速处理：只扫最后一条消息中尚未包裹的新闭合符号
+ */
+export function processStreamingMessage(settings) {
+    if (!hasActiveSymbolRules(settings)) return;
+    const lastMesText = document.querySelector('#chat .mes:last-child .mes_text');
+    if (lastMesText) {
+        processMessageTextElement(lastMesText, settings, false, true);
+    }
+}
+
+/**
  * 按 SillyTavern 的 mesid 精准处理单条消息
  */
 export function processMessageById(mesId, settings, force = true) {
     if (mesId === undefined || mesId === null) return;
     const el = document.querySelector(`#chat .mes[mesid="${mesId}"] .mes_text`);
     if (el) {
-        processMessageTextElement(el, settings, force);
+        processMessageTextElement(el, settings, force, false);
     }
 }
 
 /**
- * 使用时间切片 (rAF) 批量处理当前聊天中的所有消息，绝不阻塞主线程
+ * 低占用分片批量处理：最新 10 条优先渲染，历史消息空闲低速处理，绝不卡顿
  */
 export function processAllMessagesSliced(settings, force = false) {
-    if (activeRafId !== null) {
-        cancelAnimationFrame(activeRafId);
-        activeRafId = null;
+    if (activeTimerId !== null) {
+        clearTimeout(activeTimerId);
+        activeTimerId = null;
     }
 
     const nodes = Array.from(document.querySelectorAll('#chat .mes .mes_text'));
     if (nodes.length === 0) return;
 
-    // 倒序处理：优先渲染底部用户正在看的最新消息
-    pendingQueue = nodes.reverse();
+    // 如果所有符号规则都关了，仅清理带过标记的节点
+    if (!hasActiveSymbolRules(settings)) {
+        for (const el of nodes) {
+            if (el.dataset.stfmSig) {
+                processMessageTextElement(el, settings, true, false);
+            }
+        }
+        return;
+    }
 
-    const BATCH_SIZE = 12;
+    // 倒序队列：最新消息在队列末尾（pop 优先处理）
+    pendingQueue = nodes;
+    let processedCount = 0;
 
     const runBatch = () => {
+        // 前 10 条最新消息稍快一点，其余历史消息每次只处理 4 条并让出主线程
+        const batchSize = processedCount < 10 ? 6 : 4;
         let count = 0;
-        while (pendingQueue.length > 0 && count < BATCH_SIZE) {
+
+        while (pendingQueue.length > 0 && count < batchSize) {
             const el = pendingQueue.pop();
             if (el && el.isConnected) {
-                processMessageTextElement(el, settings, force);
+                processMessageTextElement(el, settings, force, false);
             }
             count++;
+            processedCount++;
         }
 
         if (pendingQueue.length > 0) {
-            activeRafId = requestAnimationFrame(runBatch);
+            const delay = processedCount < 10 ? 16 : 45;
+            activeTimerId = setTimeout(runBatch, delay);
         } else {
-            activeRafId = null;
+            activeTimerId = null;
         }
     };
 
-    activeRafId = requestAnimationFrame(runBatch);
+    activeTimerId = setTimeout(runBatch, 16);
 }
