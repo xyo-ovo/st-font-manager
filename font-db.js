@@ -239,18 +239,69 @@ export async function syncAllFonts(settings) {
 }
 
 /**
- * 尝试从 CSS URL 或 CSS 内容中自动猜测 font-family 名称
+ * 智能解析用户粘贴的 CSS 代码块或纯 URL
+ * 支持：
+ * 1. @import url("https://fontsapi.zeoseven.com/285/main/result.css"); body { font-family: "Noto Serif CJK"; }
+ * 2. 纯 CSS 链接或 .woff2/.ttf/.otf 直链
  */
-export async function detectFontFamilyFromUrl(url) {
-    const trimmed = (url || '').trim();
-    if (!trimmed) return '';
+export function parseCssFontInput(rawInput) {
+    const text = (rawInput || '').trim();
+    if (!text) return { url: '', fontFamily: '' };
+
+    let url = '';
+    let fontFamily = '';
+
+    // 1. 提取 @import url("...") 或 @import "..."
+    const importUrlMatch = text.match(/@import\s+(?:url\s*\(\s*)?(['"]?)(https?:\/\/[^'")\s]+)\1\s*\)?/i);
+    if (importUrlMatch && importUrlMatch[2]) {
+        url = importUrlMatch[2].trim();
+    }
+
+    // 2. 提取普通 url("https://...")
+    if (!url) {
+        const urlFuncMatch = text.match(/url\s*\(\s*(['"]?)(https?:\/\/[^'")\s]+)\1\s*\)/i);
+        if (urlFuncMatch && urlFuncMatch[2]) {
+            url = urlFuncMatch[2].trim();
+        }
+    }
+
+    // 3. 提取直接的 http(s):// 链接
+    if (!url) {
+        const plainUrlMatch = text.match(/https?:\/\/[^\s'"<>)]+/i);
+        if (plainUrlMatch) {
+            url = plainUrlMatch[0].replace(/[;,]+$/, '').trim();
+        }
+    }
+
+    // 4. 从粘贴的代码块中提取 font-family
+    const ffMatch = text.match(/font-family\s*:\s*([^;}\n]+)/i);
+    if (ffMatch && ffMatch[1]) {
+        // 取第一个字体族名，去掉外层引号
+        const firstFam = ffMatch[1].split(',')[0].trim();
+        fontFamily = firstFam.replace(/^['"]|['"]$/g, '').trim();
+    }
+
+    return { url, fontFamily };
+}
+
+/**
+ * 尝试从粘贴文本 / CSS URL / CSS 内容中自动猜测 URL 和 font-family 名称
+ */
+export async function detectFontFamilyFromUrl(rawInput) {
+    const parsed = parseCssFontInput(rawInput);
+    if (parsed.fontFamily) {
+        return { url: parsed.url, fontFamily: parsed.fontFamily };
+    }
+
+    const trimmed = parsed.url || (rawInput || '').trim();
+    if (!trimmed) return { url: '', fontFamily: '' };
 
     // 1. 尝试解析 Google Fonts URL 参数: ?family=Noto+Serif+SC:wght@400;700
     try {
         const u = new URL(trimmed);
         const fam = u.searchParams.get('family');
         if (fam) {
-            return fam.split(':')[0].replace(/\+/g, ' ').trim();
+            return { url: trimmed, fontFamily: fam.split(':')[0].replace(/\+/g, ' ').trim() };
         }
     } catch (_) {}
 
@@ -259,28 +310,31 @@ export async function detectFontFamilyFromUrl(url) {
         try {
             const u = new URL(trimmed);
             const seg = decodeURIComponent(u.pathname.split('/').pop() || '');
-            return seg.replace(/\.(woff2?|ttf|otf|eot)$/i, '').replace(/[_-]+/g, ' ').trim();
+            return {
+                url: trimmed,
+                fontFamily: seg.replace(/\.(woff2?|ttf|otf|eot)$/i, '').replace(/[_-]+/g, ' ').trim(),
+            };
         } catch (_) {}
     }
 
     // 3. 尝试 fetch CSS 文本解析 @font-face { font-family: "..." }
     try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3500);
+        const timer = setTimeout(() => controller.abort(), 4000);
         const resp = await fetch(trimmed, { signal: controller.signal });
         clearTimeout(timer);
         if (resp.ok) {
-            const text = await resp.text();
-            const match = text.match(/font-family\s*:\s*(['"]?)([^'";}\n]+)\1/i);
+            const cssText = await resp.text();
+            const match = cssText.match(/font-family\s*:\s*(['"]?)([^'";}\n]+)\1/i);
             if (match && match[2]) {
-                return match[2].trim();
+                return { url: trimmed, fontFamily: match[2].trim() };
             }
         }
     } catch (_) {
         // 跨域或超时则静默忽略
     }
 
-    return '';
+    return { url: trimmed, fontFamily: '' };
 }
 
 /**

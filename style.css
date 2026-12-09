@@ -1,50 +1,53 @@
 /* ==========================================================
-   SillyTavern Font Manager — 独立隔离高颜值面板样式
-   全面防酒馆主题 CSS 污染 · 固定宽度不抖动 · 双主题切换
+   SillyTavern Font Manager v1.2
+   高级奶油纸感 & 暖炭玫瑰金双主题 · 全面防污染 · 自绘美化下拉
    ========================================================== */
 
-/* 面板独立设计变量（浅色奶油风 / 深色丝绒风） */
 #stfm-panel,
 #stfm-mini-btn {
-    --stfm-bg: #fdfcf9;
-    --stfm-bg-sub: #f6f3ee;
-    --stfm-card: #f4f1eb;
-    --stfm-input-bg: #ffffff;
-    --stfm-border: rgba(43, 41, 39, 0.11);
-    --stfm-border-strong: rgba(43, 41, 39, 0.18);
-    --stfm-text: #2b2927;
-    --stfm-text-muted: #7a746e;
-    --stfm-accent: #7c6ae6;
-    --stfm-accent-soft: rgba(124, 106, 230, 0.12);
+    --stfm-bg: #faf7f2;
+    --stfm-bg-sub: #f3eee7;
+    --stfm-card: #ffffff;
+    --stfm-input-bg: #f6f2ec;
+    --stfm-border: rgba(68, 56, 48, 0.09);
+    --stfm-border-strong: rgba(68, 56, 48, 0.16);
+    --stfm-text: #332c28;
+    --stfm-text-muted: #8c827b;
+    --stfm-accent: #b8766e;
+    --stfm-accent-hover: #a6655d;
+    --stfm-accent-soft: rgba(184, 118, 110, 0.12);
     --stfm-accent-text: #ffffff;
-    --stfm-danger: #e05263;
-    --stfm-danger-soft: rgba(224, 82, 99, 0.1);
-    --stfm-track: rgba(43, 41, 39, 0.14);
-    --stfm-shadow: 0 18px 46px rgba(28, 25, 22, 0.18), 0 2px 10px rgba(28, 25, 22, 0.08);
-    --stfm-dot: #2eb872;
+    --stfm-danger: #c95858;
+    --stfm-danger-soft: rgba(201, 88, 88, 0.1);
+    --stfm-track: rgba(68, 56, 48, 0.13);
+    --stfm-shadow: 0 20px 50px rgba(42, 33, 28, 0.16), 0 3px 12px rgba(42, 33, 28, 0.06);
+    --stfm-card-shadow: 0 1px 3px rgba(42, 33, 28, 0.04);
+    --stfm-dot: #6aa37b;
 }
 
 #stfm-panel[data-stfm-theme="dark"],
 #stfm-mini-btn[data-stfm-theme="dark"] {
-    --stfm-bg: #1c1e26;
-    --stfm-bg-sub: #222530;
-    --stfm-card: #262936;
-    --stfm-input-bg: #161820;
-    --stfm-border: rgba(255, 255, 255, 0.1);
-    --stfm-border-strong: rgba(255, 255, 255, 0.18);
-    --stfm-text: #f0f2f8;
-    --stfm-text-muted: #98a0b3;
-    --stfm-accent: #8b9cff;
-    --stfm-accent-soft: rgba(139, 156, 255, 0.16);
-    --stfm-accent-text: #12141c;
-    --stfm-danger: #ff6b7d;
-    --stfm-danger-soft: rgba(255, 107, 125, 0.14);
-    --stfm-track: rgba(255, 255, 255, 0.16);
-    --stfm-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 2px 12px rgba(0, 0, 0, 0.3);
-    --stfm-dot: #4ade80;
+    --stfm-bg: #1a181b;
+    --stfm-bg-sub: #211e23;
+    --stfm-card: #262328;
+    --stfm-input-bg: #161418;
+    --stfm-border: rgba(255, 245, 240, 0.08);
+    --stfm-border-strong: rgba(255, 245, 240, 0.15);
+    --stfm-text: #f0ebe7;
+    --stfm-text-muted: #9e948e;
+    --stfm-accent: #d49b93;
+    --stfm-accent-hover: #dfa9a1;
+    --stfm-accent-soft: rgba(212, 155, 147, 0.16);
+    --stfm-accent-text: #1c1719;
+    --stfm-danger: #e27474;
+    --stfm-danger-soft: rgba(226, 116, 116, 0.14);
+    --stfm-track: rgba(255, 245, 240, 0.14);
+    --stfm-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), 0 2px 12px rgba(0, 0, 0, 0.3);
+    --stfm-card-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+    --stfm-dot: #7dc492;
 }
 
-/* 强隔离重置：防止酒馆主题全局样式污染面板内部元素 */
+/* 全面防酒馆主题 CSS 污染重置 */
 #stfm-panel,
 #stfm-panel *,
 #stfm-mini-btn,
@@ -65,32 +68,32 @@
 
 #stfm-panel button,
 #stfm-panel input,
-#stfm-panel select,
+#stfm-panel textarea,
 #stfm-panel label {
     margin: 0 !important;
     box-shadow: none !important;
     filter: none !important;
     min-height: 0 !important;
     min-width: 0 !important;
-    line-height: 1.35 !important;
+    line-height: 1.4 !important;
 }
 
 /* ========================
-   悬浮窗主容器（固定宽度！）
+   主悬浮窗（固定宽度绝不抖动）
    ======================== */
 #stfm-panel {
     position: fixed !important;
-    top: 64px;
+    top: 60px;
     right: 20px;
-    width: 380px !important;
-    min-width: 380px !important;
-    max-width: 380px !important;
+    width: 384px !important;
+    min-width: 384px !important;
+    max-width: 384px !important;
     height: auto !important;
-    max-height: 80vh !important;
+    max-height: 82vh !important;
     z-index: 9999 !important;
     display: flex !important;
     flex-direction: column !important;
-    border-radius: 18px !important;
+    border-radius: 20px !important;
     background: var(--stfm-bg) !important;
     color: var(--stfm-text) !important;
     border: 1px solid var(--stfm-border-strong) !important;
@@ -111,14 +114,14 @@
 }
 
 /* ========================
-   顶部标题栏（可拖拽）
+   顶部标题栏
    ======================== */
 #stfm-panel .stfm-header {
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
     gap: 8px !important;
-    padding: 11px 14px !important;
+    padding: 12px 15px !important;
     background: var(--stfm-bg-sub) !important;
     border-bottom: 1px solid var(--stfm-border) !important;
     cursor: grab !important;
@@ -133,16 +136,16 @@
 #stfm-panel .stfm-title-wrap {
     display: flex !important;
     align-items: center !important;
-    gap: 8px !important;
+    gap: 9px !important;
     font-size: 14px !important;
     font-weight: 700 !important;
     color: var(--stfm-text) !important;
 }
 
 #stfm-panel .stfm-title-badge {
-    width: 24px !important;
-    height: 24px !important;
-    border-radius: 8px !important;
+    width: 26px !important;
+    height: 26px !important;
+    border-radius: 9px !important;
     background: var(--stfm-accent-soft) !important;
     color: var(--stfm-accent) !important;
     display: inline-flex !important;
@@ -162,15 +165,15 @@
     height: 28px !important;
     padding: 0 !important;
     border: 1px solid var(--stfm-border) !important;
-    border-radius: 8px !important;
-    background: var(--stfm-input-bg) !important;
-    color: var(--stfm-text) !important;
+    border-radius: 9px !important;
+    background: var(--stfm-card) !important;
+    color: var(--stfm-text-muted) !important;
     cursor: pointer !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
     font-size: 12px !important;
-    transition: background 0.15s, border-color 0.15s, transform 0.1s !important;
+    transition: all 0.15s !important;
 }
 
 #stfm-panel .stfm-icon-btn:hover {
@@ -179,18 +182,19 @@
 }
 
 #stfm-panel .stfm-icon-btn:active {
-    transform: scale(0.93) !important;
+    transform: scale(0.92) !important;
 }
 
 /* ========================
-   纯自绘防污染开关（彻底告别 checkbox 污染）
+   纯自绘防污染开关
    ======================== */
 #stfm-panel .stfm-toggle-wrap {
     display: inline-flex !important;
     align-items: center !important;
     gap: 6px !important;
     font-size: 12px !important;
-    color: var(--stfm-text) !important;
+    font-weight: 500 !important;
+    color: var(--stfm-text-muted) !important;
     cursor: pointer !important;
 }
 
@@ -206,7 +210,6 @@
     transition: background 0.18s ease !important;
     flex-shrink: 0 !important;
     display: inline-block !important;
-    vertical-align: middle !important;
 }
 
 #stfm-panel .stfm-toggle::before {
@@ -223,7 +226,7 @@
     height: 16px !important;
     border-radius: 50% !important;
     background: #ffffff !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24) !important;
     transition: transform 0.18s ease !important;
 }
 
@@ -242,11 +245,9 @@
     display: flex !important;
     align-items: center !important;
     gap: 8px !important;
-    padding: 8px 14px !important;
-    font-size: 12px !important;
+    padding: 8px 15px !important;
     background: var(--stfm-bg) !important;
     border-bottom: 1px solid var(--stfm-border) !important;
-    color: var(--stfm-text-muted) !important;
     flex-shrink: 0 !important;
 }
 
@@ -255,12 +256,12 @@
     align-items: center !important;
     gap: 5px !important;
     white-space: nowrap !important;
-    font-size: 12px !important;
+    font-size: 11.5px !important;
     color: var(--stfm-text-muted) !important;
 }
 
 #stfm-panel .stfm-opacity-val {
-    min-width: 34px !important;
+    min-width: 32px !important;
     text-align: right !important;
     font-size: 11px !important;
     font-weight: 600 !important;
@@ -269,12 +270,12 @@
 }
 
 #stfm-panel .stfm-peek-btn {
-    padding: 4px 9px !important;
+    padding: 4px 10px !important;
     font-size: 11px !important;
     font-weight: 600 !important;
-    border-radius: 7px !important;
+    border-radius: 999px !important;
     border: 1px solid var(--stfm-border-strong) !important;
-    background: var(--stfm-bg-sub) !important;
+    background: var(--stfm-card) !important;
     color: var(--stfm-text) !important;
     cursor: pointer !important;
     white-space: nowrap !important;
@@ -287,23 +288,25 @@
 }
 
 /* ========================
-   主导航分段栏（Segmented Control）
+   主导航分段栏（胶囊轨道）
    ======================== */
 #stfm-panel .stfm-main-tabs {
     display: flex !important;
-    gap: 6px !important;
-    padding: 8px 14px !important;
-    background: var(--stfm-bg) !important;
-    border-bottom: 1px solid var(--stfm-border) !important;
+    gap: 4px !important;
+    padding: 4px !important;
+    margin: 10px 15px 4px !important;
+    border-radius: 12px !important;
+    background: var(--stfm-bg-sub) !important;
+    border: 1px solid var(--stfm-border) !important;
     flex-shrink: 0 !important;
 }
 
 #stfm-panel .stfm-main-tab {
     flex: 1 !important;
     padding: 7px 10px !important;
-    border: 1px solid transparent !important;
-    border-radius: 10px !important;
-    background: var(--stfm-card) !important;
+    border: none !important;
+    border-radius: 9px !important;
+    background: transparent !important;
     color: var(--stfm-text-muted) !important;
     font-size: 12.5px !important;
     font-weight: 600 !important;
@@ -312,7 +315,7 @@
     align-items: center !important;
     justify-content: center !important;
     gap: 6px !important;
-    transition: all 0.15s !important;
+    transition: all 0.16s !important;
 }
 
 #stfm-panel .stfm-main-tab:hover {
@@ -320,9 +323,9 @@
 }
 
 #stfm-panel .stfm-main-tab.active {
-    background: var(--stfm-accent) !important;
-    color: var(--stfm-accent-text) !important;
-    box-shadow: 0 3px 10px rgba(124, 106, 230, 0.28) !important;
+    background: var(--stfm-card) !important;
+    color: var(--stfm-accent) !important;
+    box-shadow: 0 2px 6px rgba(42, 33, 28, 0.08) !important;
 }
 
 /* ========================
@@ -332,18 +335,14 @@
     flex: 1 !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
-    padding: 12px 14px 16px !important;
+    padding: 10px 15px 18px !important;
     background: var(--stfm-bg) !important;
     user-select: text !important;
     -webkit-user-select: text !important;
 }
 
 #stfm-panel .stfm-body::-webkit-scrollbar {
-    width: 5px !important;
-}
-
-#stfm-panel .stfm-body::-webkit-scrollbar-track {
-    background: transparent !important;
+    width: 4px !important;
 }
 
 #stfm-panel .stfm-body::-webkit-scrollbar-thumb {
@@ -352,7 +351,7 @@
 }
 
 /* ========================
-   作用域胶囊标签
+   作用域胶囊导航
    ======================== */
 #stfm-panel .stfm-scope-tabs {
     display: flex !important;
@@ -366,7 +365,7 @@
     border-radius: 999px !important;
     border: 1px solid var(--stfm-border) !important;
     background: var(--stfm-card) !important;
-    color: var(--stfm-text) !important;
+    color: var(--stfm-text-muted) !important;
     font-size: 12px !important;
     font-weight: 500 !important;
     cursor: pointer !important;
@@ -378,6 +377,7 @@
 
 #stfm-panel .stfm-scope-tab:hover {
     border-color: var(--stfm-accent) !important;
+    color: var(--stfm-text) !important;
 }
 
 #stfm-panel .stfm-scope-tab.active {
@@ -400,14 +400,15 @@
 }
 
 /* ========================
-   内容卡片
+   精致浮卡
    ======================== */
 #stfm-panel .stfm-card {
     background: var(--stfm-card) !important;
     border: 1px solid var(--stfm-border) !important;
-    border-radius: 13px !important;
-    padding: 12px !important;
+    border-radius: 14px !important;
+    padding: 13px !important;
     margin-bottom: 10px !important;
+    box-shadow: var(--stfm-card-shadow) !important;
 }
 
 #stfm-panel .stfm-card-header {
@@ -427,21 +428,25 @@
     gap: 6px !important;
 }
 
+#stfm-panel .stfm-card-title i {
+    color: var(--stfm-accent) !important;
+}
+
 #stfm-panel .stfm-hint {
     font-size: 11.5px !important;
     color: var(--stfm-text-muted) !important;
     line-height: 1.5 !important;
-    margin: 0 0 10px 0 !important;
+    margin: 0 0 11px 0 !important;
 }
 
 /* ========================
-   表单控件（全面隔离）
+   表单项与微调控件
    ======================== */
 #stfm-panel .stfm-field {
     display: flex !important;
     flex-direction: column !important;
     gap: 5px !important;
-    margin-bottom: 11px !important;
+    margin-bottom: 12px !important;
 }
 
 #stfm-panel .stfm-field:last-child {
@@ -460,15 +465,13 @@
 #stfm-panel .stfm-row {
     display: flex !important;
     align-items: center !important;
-    gap: 8px !important;
+    gap: 7px !important;
 }
 
 #stfm-panel .stfm-input,
-#stfm-panel .stfm-select {
+#stfm-panel .stfm-textarea {
     width: 100% !important;
-    height: 32px !important;
-    padding: 0 10px !important;
-    border-radius: 9px !important;
+    border-radius: 10px !important;
     border: 1px solid var(--stfm-border-strong) !important;
     background: var(--stfm-input-bg) !important;
     color: var(--stfm-text) !important;
@@ -477,27 +480,66 @@
     transition: border-color 0.15s !important;
 }
 
-#stfm-panel .stfm-input::placeholder {
+#stfm-panel .stfm-input {
+    height: 33px !important;
+    padding: 0 10px !important;
+}
+
+#stfm-panel .stfm-textarea {
+    min-height: 76px !important;
+    padding: 8px 10px !important;
+    resize: vertical !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+}
+
+#stfm-panel .stfm-input::placeholder,
+#stfm-panel .stfm-textarea::placeholder {
     color: var(--stfm-text-muted) !important;
-    opacity: 0.72 !important;
+    opacity: 0.7 !important;
 }
 
 #stfm-panel .stfm-input:focus,
-#stfm-panel .stfm-select:focus {
+#stfm-panel .stfm-textarea:focus {
     border-color: var(--stfm-accent) !important;
 }
 
-#stfm-panel .stfm-select option,
-#stfm-panel .stfm-select optgroup {
-    background: var(--stfm-bg) !important;
-    color: var(--stfm-text) !important;
-}
-
 #stfm-panel .stfm-mini-input {
-    width: 76px !important;
+    width: 64px !important;
     flex-shrink: 0 !important;
     text-align: center !important;
-    padding: 0 6px !important;
+    padding: 0 5px !important;
+    font-variant-numeric: tabular-nums !important;
+}
+
+/* 滑块两侧 +/- 微调按钮 */
+#stfm-panel .stfm-step-btn {
+    width: 26px !important;
+    height: 26px !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    border: 1px solid var(--stfm-border-strong) !important;
+    background: var(--stfm-input-bg) !important;
+    color: var(--stfm-text) !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+    transition: all 0.12s !important;
+}
+
+#stfm-panel .stfm-step-btn:hover {
+    border-color: var(--stfm-accent) !important;
+    color: var(--stfm-accent) !important;
+    background: var(--stfm-accent-soft) !important;
+}
+
+#stfm-panel .stfm-step-btn:active {
+    transform: scale(0.9) !important;
 }
 
 /* 颜色选择器 */
@@ -505,10 +547,10 @@
     -webkit-appearance: none !important;
     appearance: none !important;
     width: 34px !important;
-    height: 32px !important;
-    padding: 2px !important;
+    height: 33px !important;
+    padding: 3px !important;
     border: 1px solid var(--stfm-border-strong) !important;
-    border-radius: 9px !important;
+    border-radius: 10px !important;
     background: var(--stfm-input-bg) !important;
     cursor: pointer !important;
     flex-shrink: 0 !important;
@@ -523,7 +565,7 @@
     border-radius: 6px !important;
 }
 
-/* 精致自定义滑块 */
+/* 滑动条 */
 #stfm-panel input[type="range"].stfm-range {
     -webkit-appearance: none !important;
     appearance: none !important;
@@ -545,24 +587,137 @@
     border-radius: 50% !important;
     background: #ffffff !important;
     border: 2.5px solid var(--stfm-accent) !important;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22) !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2) !important;
     cursor: pointer !important;
     transition: transform 0.12s !important;
 }
 
 #stfm-panel input[type="range"].stfm-range::-webkit-slider-thumb:active {
-    transform: scale(1.15) !important;
+    transform: scale(1.16) !important;
 }
 
-/* 按钮 */
-#stfm-panel .stfm-btn {
-    padding: 6px 12px !important;
-    border-radius: 8px !important;
+/* ========================
+   自绘美化下拉框（替代丑原生 select）
+   ======================== */
+#stfm-panel .stfm-dd {
+    position: relative !important;
+    width: 100% !important;
+}
+
+#stfm-panel .stfm-dd-trigger {
+    width: 100% !important;
+    height: 34px !important;
+    padding: 0 11px !important;
+    border-radius: 10px !important;
     border: 1px solid var(--stfm-border-strong) !important;
     background: var(--stfm-input-bg) !important;
     color: var(--stfm-text) !important;
     font-size: 12px !important;
-    font-weight: 500 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    cursor: pointer !important;
+    text-align: left !important;
+    transition: border-color 0.15s !important;
+}
+
+#stfm-panel .stfm-dd.is-open .stfm-dd-trigger,
+#stfm-panel .stfm-dd-trigger:hover {
+    border-color: var(--stfm-accent) !important;
+}
+
+#stfm-panel .stfm-dd-label {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    flex: 1 !important;
+}
+
+#stfm-panel .stfm-dd-arrow {
+    font-size: 10px !important;
+    color: var(--stfm-text-muted) !important;
+    transition: transform 0.18s ease !important;
+    flex-shrink: 0 !important;
+}
+
+#stfm-panel .stfm-dd.is-open .stfm-dd-arrow {
+    transform: rotate(180deg) !important;
+    color: var(--stfm-accent) !important;
+}
+
+#stfm-panel .stfm-dd-menu {
+    display: none !important;
+    position: absolute !important;
+    top: calc(100% + 5px) !important;
+    left: 0 !important;
+    right: 0 !important;
+    max-height: 220px !important;
+    overflow-y: auto !important;
+    z-index: 50 !important;
+    background: var(--stfm-card) !important;
+    border: 1px solid var(--stfm-border-strong) !important;
+    border-radius: 12px !important;
+    padding: 5px !important;
+    box-shadow: 0 12px 30px rgba(30, 24, 20, 0.2) !important;
+}
+
+#stfm-panel .stfm-dd.is-open .stfm-dd-menu {
+    display: block !important;
+    animation: stfmDropIn 0.14s ease !important;
+}
+
+@keyframes stfmDropIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+#stfm-panel .stfm-dd-group {
+    padding: 6px 8px 3px !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    color: var(--stfm-text-muted) !important;
+    opacity: 0.85 !important;
+}
+
+#stfm-panel .stfm-dd-opt {
+    width: 100% !important;
+    padding: 7px 9px !important;
+    border: none !important;
+    border-radius: 8px !important;
+    background: transparent !important;
+    color: var(--stfm-text) !important;
+    font-size: 12.5px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    cursor: pointer !important;
+    text-align: left !important;
+    transition: background 0.12s !important;
+}
+
+#stfm-panel .stfm-dd-opt:hover {
+    background: var(--stfm-input-bg) !important;
+}
+
+#stfm-panel .stfm-dd-opt.is-selected {
+    background: var(--stfm-accent-soft) !important;
+    color: var(--stfm-accent) !important;
+    font-weight: 600 !important;
+}
+
+/* ========================
+   按钮
+   ======================== */
+#stfm-panel .stfm-btn {
+    padding: 6px 12px !important;
+    border-radius: 9px !important;
+    border: 1px solid var(--stfm-border-strong) !important;
+    background: var(--stfm-card) !important;
+    color: var(--stfm-text) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
     cursor: pointer !important;
     display: inline-flex !important;
     align-items: center !important;
@@ -580,17 +735,16 @@
     background: var(--stfm-accent) !important;
     color: var(--stfm-accent-text) !important;
     border-color: var(--stfm-accent) !important;
-    font-weight: 600 !important;
 }
 
 #stfm-panel .stfm-btn-primary:hover {
-    filter: brightness(1.06) !important;
+    background: var(--stfm-accent-hover) !important;
     color: var(--stfm-accent-text) !important;
 }
 
 #stfm-panel .stfm-btn-danger {
     color: var(--stfm-danger) !important;
-    border-color: rgba(224, 82, 99, 0.35) !important;
+    border-color: rgba(201, 88, 88, 0.32) !important;
     background: var(--stfm-danger-soft) !important;
 }
 
@@ -602,11 +756,24 @@
 #stfm-panel .stfm-btn-xs {
     padding: 3px 8px !important;
     font-size: 11px !important;
-    border-radius: 6px !important;
+    border-radius: 7px !important;
+}
+
+#stfm-panel .stfm-btn-ghost {
+    border: none !important;
+    background: transparent !important;
+    color: var(--stfm-text-muted) !important;
+    padding: 2px 6px !important;
+    font-size: 11px !important;
+}
+
+#stfm-panel .stfm-btn-ghost:hover {
+    color: var(--stfm-accent) !important;
+    background: var(--stfm-accent-soft) !important;
 }
 
 /* ========================
-   对话引号药丸多选（替代丑 checkbox）
+   药丸多选 Chip
    ======================== */
 #stfm-panel .stfm-chip-grid {
     display: grid !important;
@@ -621,7 +788,7 @@
     justify-content: space-between !important;
     gap: 6px !important;
     padding: 7px 10px !important;
-    border-radius: 9px !important;
+    border-radius: 10px !important;
     border: 1px solid var(--stfm-border-strong) !important;
     background: var(--stfm-input-bg) !important;
     color: var(--stfm-text-muted) !important;
@@ -658,14 +825,39 @@
 }
 
 /* ========================
-   自定义符号卡片列表
+   自定义符号 / 标签 卡片
    ======================== */
+#stfm-panel .stfm-subseg {
+    display: flex !important;
+    gap: 6px !important;
+    margin-bottom: 10px !important;
+}
+
+#stfm-panel .stfm-subseg-btn {
+    flex: 1 !important;
+    padding: 6px 8px !important;
+    border-radius: 10px !important;
+    border: 1px solid var(--stfm-border) !important;
+    background: var(--stfm-card) !important;
+    color: var(--stfm-text-muted) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    transition: all 0.15s !important;
+}
+
+#stfm-panel .stfm-subseg-btn.active {
+    border-color: var(--stfm-accent) !important;
+    background: var(--stfm-accent-soft) !important;
+    color: var(--stfm-accent) !important;
+}
+
 #stfm-panel .stfm-sym-item {
     border: 1px solid var(--stfm-border) !important;
-    border-radius: 12px !important;
+    border-radius: 13px !important;
     background: var(--stfm-card) !important;
     margin-bottom: 8px !important;
-    overflow: hidden !important;
+    box-shadow: var(--stfm-card-shadow) !important;
 }
 
 #stfm-panel .stfm-sym-head {
@@ -673,18 +865,22 @@
     align-items: center !important;
     justify-content: space-between !important;
     gap: 8px !important;
-    padding: 9px 11px !important;
+    padding: 10px 12px !important;
     cursor: pointer !important;
 }
 
 #stfm-panel .stfm-sym-badge {
     padding: 2px 8px !important;
-    border-radius: 6px !important;
+    border-radius: 7px !important;
     background: var(--stfm-accent-soft) !important;
     color: var(--stfm-accent) !important;
     font-size: 11px !important;
     font-weight: 700 !important;
     flex-shrink: 0 !important;
+    max-width: 110px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
 }
 
 #stfm-panel .stfm-sym-name {
@@ -697,17 +893,16 @@
 }
 
 #stfm-panel .stfm-sym-body {
-    padding: 11px !important;
+    padding: 12px !important;
     border-top: 1px solid var(--stfm-border) !important;
-    background: var(--stfm-bg) !important;
 }
 
 /* ========================
-   字体库列表 & 上传区
+   字体库列表 & 重命名 & 二次确认
    ======================== */
 #stfm-panel .stfm-upload-box {
     border: 1.5px dashed var(--stfm-border-strong) !important;
-    border-radius: 11px !important;
+    border-radius: 12px !important;
     padding: 16px 12px !important;
     text-align: center !important;
     cursor: pointer !important;
@@ -728,8 +923,8 @@
     display: flex !important;
     flex-direction: column !important;
     gap: 6px !important;
-    padding: 10px 11px !important;
-    border-radius: 10px !important;
+    padding: 11px 12px !important;
+    border-radius: 11px !important;
     background: var(--stfm-input-bg) !important;
     border: 1px solid var(--stfm-border) !important;
     margin-bottom: 8px !important;
@@ -758,12 +953,37 @@
 }
 
 #stfm-panel .stfm-font-preview {
-    padding: 6px 9px !important;
-    border-radius: 7px !important;
+    padding: 7px 10px !important;
+    border-radius: 8px !important;
     background: var(--stfm-card) !important;
     color: var(--stfm-text) !important;
     font-size: 14px !important;
     line-height: 1.5 !important;
+    border: 1px solid var(--stfm-border) !important;
+}
+
+#stfm-panel .stfm-confirm-bar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 7px 10px !important;
+    border-radius: 9px !important;
+    background: var(--stfm-danger-soft) !important;
+    border: 1px solid rgba(201, 88, 88, 0.28) !important;
+    font-size: 11.5px !important;
+    color: var(--stfm-danger) !important;
+    font-weight: 600 !important;
+}
+
+#stfm-panel .stfm-rename-box {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    padding: 8px !important;
+    border-radius: 9px !important;
+    background: var(--stfm-card) !important;
+    border: 1px solid var(--stfm-border-strong) !important;
 }
 
 /* ========================
@@ -774,10 +994,10 @@
     right: 18px;
     bottom: 88px;
     z-index: 9998 !important;
-    padding: 9px 14px !important;
+    padding: 9px 15px !important;
     border-radius: 999px !important;
     border: 1px solid var(--stfm-border-strong) !important;
-    background: var(--stfm-bg) !important;
+    background: var(--stfm-card) !important;
     color: var(--stfm-text) !important;
     box-shadow: var(--stfm-shadow) !important;
     display: inline-flex !important;
@@ -806,12 +1026,12 @@
     z-index: 10001 !important;
     padding: 8px 16px !important;
     border-radius: 999px !important;
-    background: #232631 !important;
-    color: #ffffff !important;
+    background: #2b2523 !important;
+    color: #faf7f2 !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     font-size: 12px !important;
     font-weight: 600 !important;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3) !important;
     pointer-events: none !important;
     animation: stfmFadeIn 0.18s ease !important;
 }
@@ -821,17 +1041,15 @@
     to { opacity: 1; transform: translate(-50%, 0); }
 }
 
-/* ========================
-   移动端固定宽度适配（绝不抖动！）
-   ======================== */
+/* 移动端固定宽度 */
 @media (max-width: 520px) {
     #stfm-panel {
-        top: 52px;
+        top: 50px;
         left: 12px;
         right: auto;
         width: calc(100vw - 24px) !important;
         min-width: calc(100vw - 24px) !important;
         max-width: calc(100vw - 24px) !important;
-        max-height: 78vh !important;
+        max-height: 80vh !important;
     }
 }

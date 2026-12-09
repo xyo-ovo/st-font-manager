@@ -13,6 +13,7 @@ import {
     loadCssOrRemoteFont,
     unloadCssOrRemoteFont,
     syncAllFonts,
+    parseCssFontInput,
     detectFontFamilyFromUrl,
     cleanFontNameFromFile,
     isDirectFontUrl,
@@ -29,9 +30,13 @@ let stContext = null;
 
 // UI 状态（不持久化）
 let uiState = {
-    mainTab: 'styles',       // 'styles' | 'fonts'
-    scopeTab: 'body',        // 'global' | 'page' | 'body' | 'dialogue' | 'custom'
-    expandedSymbolId: null,  // 当前展开编辑的自定义符号 ID
+    mainTab: 'styles',          // 'styles' | 'fonts'
+    scopeTab: 'body',           // 'global' | 'page' | 'body' | 'dialogue' | 'custom'
+    customSubTab: 'symbols',    // 'symbols' | 'tags'
+    expandedSymbolId: null,
+    expandedTagId: null,
+    confirmDeleteFontId: null,  // 待二次确认删除的字体 ID（防手滑）
+    renamingFontId: null,       // 正在重命名的字体 ID
     panelOpen: false,
 };
 
@@ -57,7 +62,7 @@ function scheduleSave() {
 }
 
 /**
- * 仅更新 CSS（拖动滑块/改色时使用，rAF 合帧，零 DOM 遍历）
+ * 仅更新 CSS（拖动滑块/点加减/改色时使用，rAF 合帧，零 DOM 遍历）
  */
 function scheduleStyleRefresh() {
     if (styleRafId !== null) return;
@@ -67,9 +72,6 @@ function scheduleStyleRefresh() {
     });
 }
 
-/**
- * 规则变更时更新 CSS + 时间切片增量重解析聊天消息
- */
 function refreshStylesAndSymbols(forceSymbols = false) {
     applyDynamicStyles(settings);
     processAllMessagesSliced(settings, forceSymbols);
@@ -84,7 +86,7 @@ function showToast(msg) {
     document.body.appendChild(el);
     setTimeout(() => {
         el.remove();
-    }, 2200);
+    }, 2300);
 }
 
 function genId(prefix = 'id') {
@@ -100,13 +102,25 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
-function parseNumericForSlider(val, fallback) {
-    const m = (val ?? '').toString().trim().match(/^-?\d+(\.\d+)?/);
-    return m ? parseFloat(m[0]) : fallback;
+function parseNumericWithUnit(val, defaultNum, defaultUnit = 'px') {
+    const str = (val ?? '').toString().trim();
+    if (!str) return { num: defaultNum, unit: defaultUnit, isEmpty: true };
+    const m = str.match(/^(-?\d+(?:\.\d+)?)\s*([a-z%]*)$/i);
+    if (!m) return { num: defaultNum, unit: defaultUnit, isEmpty: false };
+    return {
+        num: parseFloat(m[1]),
+        unit: m[2] || defaultUnit,
+        isEmpty: false,
+    };
+}
+
+function formatStepNumber(n) {
+    const rounded = Math.round(n * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, '');
 }
 
 /**
- * 纯自绘防污染开关 HTML（完全免疫酒馆 checkbox 样式污染）
+ * 纯自绘防污染开关
  */
 function renderToggleBtn(isOn, attrs, labelText = '') {
     const btn = `<button type="button" role="switch" aria-checked="${isOn ? 'true' : 'false'}" class="stfm-toggle ${isOn ? 'is-on' : ''}" ${attrs}></button>`;
@@ -115,119 +129,171 @@ function renderToggleBtn(isOn, attrs, labelText = '') {
 }
 
 /**
- * 构建字体下拉选项 HTML（包含本地字体、CSS/远程字体、系统预设）
+ * 获取当前字体值的可读标签
  */
-function buildFontOptionsHtml(currentVal) {
-    const val = (currentVal || '').trim();
-    const parts = [];
-
-    parts.push(`<option value="" ${val === '' ? 'selected' : ''}>跟随默认（不修改）</option>`);
-
-    const localFonts = (settings.localFontsMeta || []).filter(f => f.enabled);
-    if (localFonts.length > 0) {
-        parts.push('<optgroup label="本地上传字体">');
-        for (const f of localFonts) {
-            const sel = val === f.fontFamily ? 'selected' : '';
-            parts.push(`<option value="${escapeHtml(f.fontFamily)}" ${sel}>${escapeHtml(f.name)} (本地)</option>`);
-        }
-        parts.push('</optgroup>');
-    }
-
-    const cssFonts = (settings.cssFonts || []).filter(f => f.enabled && f.fontFamily);
-    if (cssFonts.length > 0) {
-        parts.push('<optgroup label="CSS / 网络字体">');
-        for (const f of cssFonts) {
-            const sel = val === f.fontFamily ? 'selected' : '';
-            parts.push(`<option value="${escapeHtml(f.fontFamily)}" ${sel}>${escapeHtml(f.name || f.fontFamily)} (网络)</option>`);
-        }
-        parts.push('</optgroup>');
-    }
-
-    parts.push('<optgroup label="系统 / 常见字体">');
-    for (const f of SYSTEM_FONTS) {
-        if (!f.value) continue;
-        const sel = val === f.value ? 'selected' : '';
-        parts.push(`<option value="${escapeHtml(f.value)}" ${sel}>${escapeHtml(f.label)}</option>`);
-    }
-    parts.push('</optgroup>');
-
-    const allValues = new Set([
-        '',
-        ...localFonts.map(f => f.fontFamily),
-        ...cssFonts.map(f => f.fontFamily),
-        ...SYSTEM_FONTS.map(f => f.value),
-    ]);
-    if (val && !allValues.has(val)) {
-        parts.push(`<option value="${escapeHtml(val)}" selected>${escapeHtml(val)} (自定义)</option>`);
-    }
-
-    return parts.join('');
+function getFontDisplayLabel(val) {
+    const v = (val || '').trim();
+    if (!v) return '跟随默认（不修改）';
+    const localHit = (settings.localFontsMeta || []).find(f => f.fontFamily === v);
+    if (localHit) return `${localHit.name}（本地）`;
+    const cssHit = (settings.cssFonts || []).find(f => f.fontFamily === v);
+    if (cssHit) return `${cssHit.name || cssHit.fontFamily}（网络）`;
+    const sysHit = SYSTEM_FONTS.find(f => f.value === v);
+    if (sysHit) return sysHit.label;
+    return v;
 }
 
 /**
- * 构建通用 5 项样式编辑控件（颜色 / 字体 / 大小 / 粗细 / 字距）
+ * 构建自绘美化字体下拉框 HTML（每个选项直接按该字体渲染预览！）
+ */
+function buildFontDropdownHtml(currentVal, prefix) {
+    const val = (currentVal || '').trim();
+    const currentLabel = getFontDisplayLabel(val);
+    const localFonts = (settings.localFontsMeta || []).filter(f => f.enabled);
+    const cssFonts = (settings.cssFonts || []).filter(f => f.enabled && f.fontFamily);
+
+    const optRow = (value, label, previewFont = '') => {
+        const selected = val === value;
+        const styleAttr = previewFont ? `style="font-family: ${escapeHtml(previewFont)} !important;"` : '';
+        return `
+            <button type="button" class="stfm-dd-opt ${selected ? 'is-selected' : ''}" data-dd-select="${escapeHtml(prefix)}:fontFamily" data-dd-value="${escapeHtml(value)}">
+                <span ${styleAttr}>${escapeHtml(label)}</span>
+                ${selected ? '<i class="fa-solid fa-check"></i>' : ''}
+            </button>
+        `;
+    };
+
+    const groups = [];
+    groups.push(optRow('', '跟随默认（不修改）'));
+
+    if (localFonts.length > 0) {
+        groups.push('<div class="stfm-dd-group">本地上传字体</div>');
+        for (const f of localFonts) {
+            groups.push(optRow(f.fontFamily, f.name, `'${f.fontFamily}', sans-serif`));
+        }
+    }
+
+    if (cssFonts.length > 0) {
+        groups.push('<div class="stfm-dd-group">CSS / 网络字体</div>');
+        for (const f of cssFonts) {
+            groups.push(optRow(f.fontFamily, f.name || f.fontFamily, `'${f.fontFamily}', sans-serif`));
+        }
+    }
+
+    groups.push('<div class="stfm-dd-group">系统 / 常见字体</div>');
+    for (const f of SYSTEM_FONTS) {
+        if (!f.value) continue;
+        groups.push(optRow(f.value, f.label, f.value));
+    }
+
+    const triggerFontStyle = val
+        ? `style="font-family: ${escapeHtml(val.includes(',') || val.includes('"') ? val : `'${val}', sans-serif`)} !important;"`
+        : '';
+
+    return `
+        <div class="stfm-dd" data-dd-root="1">
+            <button type="button" class="stfm-dd-trigger" data-dd-trigger="1">
+                <span class="stfm-dd-label" ${triggerFontStyle}>${escapeHtml(currentLabel)}</span>
+                <i class="fa-solid fa-chevron-down stfm-dd-arrow"></i>
+            </button>
+            <div class="stfm-dd-menu">
+                ${groups.join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 构建自绘美化粗细下拉框 HTML
+ */
+function buildWeightDropdownHtml(currentVal, prefix) {
+    const val = (currentVal || '').toString().trim();
+    const curOpt = FONT_WEIGHT_OPTIONS.find(o => o.value === val) || FONT_WEIGHT_OPTIONS[0];
+
+    const optsHtml = FONT_WEIGHT_OPTIONS.map(o => {
+        const selected = val === o.value;
+        const wStyle = o.value ? `style="font-weight: ${o.value} !important;"` : '';
+        return `
+            <button type="button" class="stfm-dd-opt ${selected ? 'is-selected' : ''}" data-dd-select="${escapeHtml(prefix)}:fontWeight" data-dd-value="${escapeHtml(o.value)}">
+                <span ${wStyle}>${escapeHtml(o.label)}</span>
+                ${selected ? '<i class="fa-solid fa-check"></i>' : ''}
+            </button>
+        `;
+    }).join('');
+
+    return `
+        <div class="stfm-dd" data-dd-root="1">
+            <button type="button" class="stfm-dd-trigger" data-dd-trigger="1">
+                <span class="stfm-dd-label">${escapeHtml(curOpt.label)}</span>
+                <i class="fa-solid fa-chevron-down stfm-dd-arrow"></i>
+            </button>
+            <div class="stfm-dd-menu">
+                ${optsHtml}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 构建通用 5 项样式编辑控件（美化下拉 + +/- 0.5 微调滑块）
  */
 function buildStyleFieldsHtml(styleObj, prefix) {
     const colorVal = styleObj.color || '';
-    const colorPickerVal = /^#[0-9a-fA-F]{6}$/.test(colorVal) ? colorVal : '#7c6ae6';
-    const sizeNum = parseNumericForSlider(styleObj.fontSize, 16);
-    const spacingNum = parseNumericForSlider(styleObj.letterSpacing, 0);
-
-    const weightOpts = FONT_WEIGHT_OPTIONS.map(opt =>
-        `<option value="${opt.value}" ${styleObj.fontWeight === opt.value ? 'selected' : ''}>${opt.label}</option>`
-    ).join('');
+    const colorPickerVal = /^#[0-9a-fA-F]{6}$/.test(colorVal) ? colorVal : '#b8766e';
+    const sizeParsed = parseNumericWithUnit(styleObj.fontSize, 16, 'px');
+    const spacingParsed = parseNumericWithUnit(styleObj.letterSpacing, 0, 'px');
 
     return `
         <div class="stfm-field">
             <div class="stfm-field-label">
                 <span>颜色</span>
-                <button type="button" class="stfm-btn stfm-btn-xs" data-clear-field="${prefix}:color">清空</button>
+                <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:color">清空</button>
             </div>
             <div class="stfm-row">
                 <input type="color" class="stfm-color-picker" data-style-bind="${prefix}:color:picker" value="${colorPickerVal}">
-                <input type="text" class="stfm-input" data-style-bind="${prefix}:color:text" value="${escapeHtml(colorVal)}" placeholder="如 #7c6ae6 或 rgba(...)">
+                <input type="text" class="stfm-input" data-style-bind="${prefix}:color:text" value="${escapeHtml(colorVal)}" placeholder="如 #5c524c 或 rgba(...)">
             </div>
         </div>
 
         <div class="stfm-field">
             <div class="stfm-field-label">
                 <span>字体</span>
-                <button type="button" class="stfm-btn stfm-btn-xs" data-clear-field="${prefix}:fontFamily">清空</button>
+                <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:fontFamily">清空</button>
             </div>
-            <select class="stfm-select" data-style-bind="${prefix}:fontFamily">
-                ${buildFontOptionsHtml(styleObj.fontFamily)}
-            </select>
+            ${buildFontDropdownHtml(styleObj.fontFamily, prefix)}
         </div>
 
         <div class="stfm-field">
             <div class="stfm-field-label">
                 <span>字号大小</span>
-                <button type="button" class="stfm-btn stfm-btn-xs" data-clear-field="${prefix}:fontSize">清空</button>
+                <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:fontSize">清空</button>
             </div>
             <div class="stfm-row">
-                <input type="range" class="stfm-range" min="10" max="36" step="0.5" value="${Math.min(36, Math.max(10, sizeNum))}" data-style-bind="${prefix}:fontSize:range">
-                <input type="text" class="stfm-input stfm-mini-input" data-style-bind="${prefix}:fontSize:text" value="${escapeHtml(styleObj.fontSize)}" placeholder="如 16px">
+                <button type="button" class="stfm-step-btn" data-step-bind="${prefix}:fontSize:-0.5" title="减少 0.5">−</button>
+                <input type="range" class="stfm-range" min="10" max="36" step="0.5" value="${Math.min(36, Math.max(10, sizeParsed.num))}" data-style-bind="${prefix}:fontSize:range">
+                <button type="button" class="stfm-step-btn" data-step-bind="${prefix}:fontSize:0.5" title="增加 0.5">+</button>
+                <input type="text" class="stfm-input stfm-mini-input" data-style-bind="${prefix}:fontSize:text" value="${escapeHtml(styleObj.fontSize)}" placeholder="16px">
             </div>
         </div>
 
         <div class="stfm-field">
             <div class="stfm-field-label">
                 <span>字体粗细</span>
-                <button type="button" class="stfm-btn stfm-btn-xs" data-clear-field="${prefix}:fontWeight">清空</button>
+                <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:fontWeight">清空</button>
             </div>
-            <select class="stfm-select" data-style-bind="${prefix}:fontWeight">
-                ${weightOpts}
-            </select>
+            ${buildWeightDropdownHtml(styleObj.fontWeight, prefix)}
         </div>
 
         <div class="stfm-field">
             <div class="stfm-field-label">
                 <span>字距</span>
-                <button type="button" class="stfm-btn stfm-btn-xs" data-clear-field="${prefix}:letterSpacing">清空</button>
+                <button type="button" class="stfm-btn stfm-btn-ghost" data-clear-field="${prefix}:letterSpacing">清空</button>
             </div>
             <div class="stfm-row">
-                <input type="range" class="stfm-range" min="-2" max="10" step="0.2" value="${Math.min(10, Math.max(-2, spacingNum))}" data-style-bind="${prefix}:letterSpacing:range">
-                <input type="text" class="stfm-input stfm-mini-input" data-style-bind="${prefix}:letterSpacing:text" value="${escapeHtml(styleObj.letterSpacing)}" placeholder="如 0.5px">
+                <button type="button" class="stfm-step-btn" data-step-bind="${prefix}:letterSpacing:-0.5" title="减少 0.5">−</button>
+                <input type="range" class="stfm-range" min="-2" max="10" step="0.5" value="${Math.min(10, Math.max(-2, spacingParsed.num))}" data-style-bind="${prefix}:letterSpacing:range">
+                <button type="button" class="stfm-step-btn" data-step-bind="${prefix}:letterSpacing:0.5" title="增加 0.5">+</button>
+                <input type="text" class="stfm-input stfm-mini-input" data-style-bind="${prefix}:letterSpacing:text" value="${escapeHtml(styleObj.letterSpacing)}" placeholder="0.5px">
             </div>
         </div>
     `;
@@ -237,12 +303,15 @@ function buildStyleFieldsHtml(styleObj, prefix) {
  * 渲染“样式设置”标签内容
  */
 function renderStylesTabHtml() {
+    const hasCustomActive = (settings.customSymbols || []).some(s => s.enabled) ||
+        (settings.customTags || []).some(t => t.enabled);
+
     const scopeTabs = [
         { id: 'global', label: '全局', activeDot: settings.scopes.global.enabled },
         { id: 'page', label: '页面', activeDot: settings.scopes.page.enabled },
         { id: 'body', label: '正文', activeDot: settings.scopes.body.enabled },
         { id: 'dialogue', label: '对话', activeDot: settings.dialogue.enabled },
-        { id: 'custom', label: '自定义符号', activeDot: (settings.customSymbols || []).some(s => s.enabled) },
+        { id: 'custom', label: '自定义', activeDot: hasCustomActive },
     ];
 
     const tabsHtml = scopeTabs.map(t => `
@@ -266,7 +335,7 @@ function renderStylesTabHtml() {
             },
             body: {
                 title: '正文样式',
-                hint: '专门作用于聊天消息正文区域（.mes_text），优先级高于全局与页面。',
+                hint: '仅作用于聊天消息普通正文段落，已隔离正则 HTML 美化卡片（微信/状态栏等），不会污染卡片颜色。',
             },
         };
         const cur = settings.scopes[uiState.scopeTab];
@@ -309,77 +378,212 @@ function renderStylesTabHtml() {
             </div>
         `;
     } else if (uiState.scopeTab === 'custom') {
-        const list = settings.customSymbols || [];
-        const itemsHtml = list.length === 0
-            ? '<div class="stfm-hint" style="text-align:center;padding:16px 0;">还没有自定义符号规则，点击上方按钮添加一个吧～</div>'
-            : list.map(sym => {
-                const isExpanded = uiState.expandedSymbolId === sym.id;
-                const isMdCapable = (sym.open === '*' && sym.close === '*') ||
-                    (sym.open === '**' && sym.close === '**') ||
-                    (sym.open === '`' && sym.close === '`');
-                const badge = `${sym.open || ''}示例${sym.close || ''}`;
-                return `
-                    <div class="stfm-sym-item" data-sym-id="${escapeHtml(sym.id)}">
-                        <div class="stfm-sym-head" data-sym-expand="${escapeHtml(sym.id)}">
-                            <div class="stfm-row" style="min-width:0;flex:1;">
-                                <span class="stfm-sym-badge">${escapeHtml(badge)}</span>
-                                <span class="stfm-sym-name">${escapeHtml(sym.name || '未命名规则')}</span>
-                            </div>
-                            <div class="stfm-row" data-stop-prop="1">
-                                ${renderToggleBtn(sym.enabled, `data-sym-toggle="${escapeHtml(sym.id)}"`)}
-                                <button type="button" class="stfm-icon-btn" style="width:24px !important;height:24px !important;font-size:11px !important;" data-sym-expand="${escapeHtml(sym.id)}" title="展开/收起">
-                                    <i class="fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i>
-                                </button>
-                            </div>
-                        </div>
-                        ${isExpanded ? `
-                            <div class="stfm-sym-body">
-                                <div class="stfm-field">
-                                    <div class="stfm-field-label"><span>规则名称</span></div>
-                                    <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:name" value="${escapeHtml(sym.name)}" placeholder="如：心理描写 / 系统提示">
-                                </div>
-                                <div class="stfm-row" style="margin-bottom:10px;">
-                                    <div class="stfm-field" style="flex:1;margin-bottom:0;">
-                                        <div class="stfm-field-label"><span>左符号</span></div>
-                                        <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:open" value="${escapeHtml(sym.open)}" placeholder="如 * 或 【">
-                                    </div>
-                                    <div class="stfm-field" style="flex:1;margin-bottom:0;">
-                                        <div class="stfm-field-label"><span>右符号</span></div>
-                                        <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:close" value="${escapeHtml(sym.close)}" placeholder="如 * 或 】">
-                                    </div>
-                                </div>
-                                ${isMdCapable ? `
-                                    <button type="button" class="stfm-chip ${sym.matchMarkdown ? 'is-on' : ''}" data-sym-md="${escapeHtml(sym.id)}" style="width:100% !important;margin-bottom:10px !important;">
-                                        <span>同时匹配酒馆 Markdown 标签（*→斜体 / **→粗体）</span>
-                                        <span class="stfm-chip-check">${sym.matchMarkdown ? '<i class="fa-solid fa-check"></i>' : ''}</span>
-                                    </button>
-                                ` : ''}
-                                ${buildStyleFieldsHtml(sym, `sym.${sym.id}`)}
-                                <div class="stfm-row" style="justify-content:flex-end;margin-top:11px;">
-                                    <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-sym-delete="${escapeHtml(sym.id)}">
-                                        <i class="fa-solid fa-trash"></i> 删除规则
-                                    </button>
-                                </div>
-                            </div>
-                        ` : ''}
-                    </div>
-                `;
-            }).join('');
-
-        contentHtml = `
-            <div class="stfm-row" style="justify-content:space-between;margin-bottom:9px;">
-                <span class="stfm-hint" style="margin:0 !important;">自定义符号包裹（如 *示例*、【示例】）</span>
-                <button type="button" class="stfm-btn stfm-btn-primary stfm-btn-xs" id="stfm-add-sym-btn">
-                    <i class="fa-solid fa-plus"></i> 新增符号
+        const subSegHtml = `
+            <div class="stfm-subseg">
+                <button type="button" class="stfm-subseg-btn ${uiState.customSubTab === 'symbols' ? 'active' : ''}" data-custom-subtab="symbols">
+                    符号包裹 (${(settings.customSymbols || []).length})
+                </button>
+                <button type="button" class="stfm-subseg-btn ${uiState.customSubTab === 'tags' ? 'active' : ''}" data-custom-subtab="tags">
+                    标签 / 状态栏 (${(settings.customTags || []).length})
                 </button>
             </div>
-            ${itemsHtml}
         `;
+
+        if (uiState.customSubTab === 'symbols') {
+            const list = settings.customSymbols || [];
+            const itemsHtml = list.length === 0
+                ? '<div class="stfm-hint" style="text-align:center;padding:16px 0;">还没有自定义符号规则，点击右上角新增一个吧～</div>'
+                : list.map(sym => {
+                    const isExpanded = uiState.expandedSymbolId === sym.id;
+                    const isMdCapable = (sym.open === '*' && sym.close === '*') ||
+                        (sym.open === '**' && sym.close === '**') ||
+                        (sym.open === '`' && sym.close === '`');
+                    const badge = `${sym.open || ''}示例${sym.close || ''}`;
+                    return `
+                        <div class="stfm-sym-item" data-sym-id="${escapeHtml(sym.id)}">
+                            <div class="stfm-sym-head" data-sym-expand="${escapeHtml(sym.id)}">
+                                <div class="stfm-row" style="min-width:0;flex:1;">
+                                    <span class="stfm-sym-badge">${escapeHtml(badge)}</span>
+                                    <span class="stfm-sym-name">${escapeHtml(sym.name || '未命名规则')}</span>
+                                </div>
+                                <div class="stfm-row" data-stop-prop="1">
+                                    ${renderToggleBtn(sym.enabled, `data-sym-toggle="${escapeHtml(sym.id)}"`)}
+                                    <button type="button" class="stfm-icon-btn" style="width:24px !important;height:24px !important;font-size:10px !important;" data-sym-expand="${escapeHtml(sym.id)}">
+                                        <i class="fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            ${isExpanded ? `
+                                <div class="stfm-sym-body">
+                                    <div class="stfm-field">
+                                        <div class="stfm-field-label"><span>规则名称</span></div>
+                                        <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:name" value="${escapeHtml(sym.name)}" placeholder="如：心理描写 / 系统提示">
+                                    </div>
+                                    <div class="stfm-row" style="margin-bottom:10px;">
+                                        <div class="stfm-field" style="flex:1;margin-bottom:0;">
+                                            <div class="stfm-field-label"><span>左符号</span></div>
+                                            <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:open" value="${escapeHtml(sym.open)}" placeholder="如 * 或 【">
+                                        </div>
+                                        <div class="stfm-field" style="flex:1;margin-bottom:0;">
+                                            <div class="stfm-field-label"><span>右符号</span></div>
+                                            <input type="text" class="stfm-input" data-sym-meta="${escapeHtml(sym.id)}:close" value="${escapeHtml(sym.close)}" placeholder="如 * 或 】">
+                                        </div>
+                                    </div>
+                                    ${isMdCapable ? `
+                                        <button type="button" class="stfm-chip ${sym.matchMarkdown ? 'is-on' : ''}" data-sym-md="${escapeHtml(sym.id)}" style="width:100% !important;margin-bottom:10px !important;">
+                                            <span>同时匹配酒馆 Markdown 标签（*→斜体 / **→粗体）</span>
+                                            <span class="stfm-chip-check">${sym.matchMarkdown ? '<i class="fa-solid fa-check"></i>' : ''}</span>
+                                        </button>
+                                    ` : ''}
+                                    ${buildStyleFieldsHtml(sym, `sym.${sym.id}`)}
+                                    <div class="stfm-row" style="justify-content:flex-end;margin-top:11px;">
+                                        <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-sym-delete="${escapeHtml(sym.id)}">
+                                            <i class="fa-solid fa-trash"></i> 删除规则
+                                        </button>
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }).join('');
+
+            contentHtml = `
+                ${subSegHtml}
+                <div class="stfm-row" style="justify-content:space-between;margin-bottom:9px;">
+                    <span class="stfm-hint" style="margin:0 !important;">自定义符号包裹（如 *示例*、【示例】）</span>
+                    <button type="button" class="stfm-btn stfm-btn-primary stfm-btn-xs" id="stfm-add-sym-btn">
+                        <i class="fa-solid fa-plus"></i> 新增符号
+                    </button>
+                </div>
+                ${itemsHtml}
+            `;
+        } else {
+            // 自定义标签 / 状态栏选择器
+            const tagList = settings.customTags || [];
+            const tagItemsHtml = tagList.length === 0
+                ? '<div class="stfm-hint" style="text-align:center;padding:16px 0;">还没有自定义标签规则，可以添加状态栏/正则卡片的标签或类名来单独换字体～</div>'
+                : tagList.map(tag => {
+                    const isExpanded = uiState.expandedTagId === tag.id;
+                    const badgeText = tag.selector || '未设置';
+                    return `
+                        <div class="stfm-sym-item" data-tag-id="${escapeHtml(tag.id)}">
+                            <div class="stfm-sym-head" data-tag-expand="${escapeHtml(tag.id)}">
+                                <div class="stfm-row" style="min-width:0;flex:1;">
+                                    <span class="stfm-sym-badge">${escapeHtml(badgeText)}</span>
+                                    <span class="stfm-sym-name">${escapeHtml(tag.name || '未命名标签')}</span>
+                                </div>
+                                <div class="stfm-row" data-stop-prop="1">
+                                    ${renderToggleBtn(tag.enabled, `data-tag-toggle="${escapeHtml(tag.id)}"`)}
+                                    <button type="button" class="stfm-icon-btn" style="width:24px !important;height:24px !important;font-size:10px !important;" data-tag-expand="${escapeHtml(tag.id)}">
+                                        <i class="fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            ${isExpanded ? `
+                                <div class="stfm-sym-body">
+                                    <div class="stfm-field">
+                                        <div class="stfm-field-label"><span>规则名称</span></div>
+                                        <input type="text" class="stfm-input" data-tag-meta="${escapeHtml(tag.id)}:name" value="${escapeHtml(tag.name)}" placeholder="如：状态栏字体 / 微信卡片">
+                                    </div>
+                                    <div class="stfm-field">
+                                        <div class="stfm-field-label"><span>HTML 标签或 CSS 选择器</span></div>
+                                        <input type="text" class="stfm-input" data-tag-meta="${escapeHtml(tag.id)}:selector" value="${escapeHtml(tag.selector)}" placeholder="如 status、details、.status-card、#bar">
+                                    </div>
+                                    <button type="button" class="stfm-chip ${tag.includeChildren !== false ? 'is-on' : ''}" data-tag-children="${escapeHtml(tag.id)}" style="width:100% !important;margin-bottom:10px !important;">
+                                        <span>同时作用于该标签内部的所有子元素文字</span>
+                                        <span class="stfm-chip-check">${tag.includeChildren !== false ? '<i class="fa-solid fa-check"></i>' : ''}</span>
+                                    </button>
+                                    ${buildStyleFieldsHtml(tag, `tag.${tag.id}`)}
+                                    <div class="stfm-row" style="justify-content:flex-end;margin-top:11px;">
+                                        <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-tag-delete="${escapeHtml(tag.id)}">
+                                            <i class="fa-solid fa-trash"></i> 删除规则
+                                        </button>
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }).join('');
+
+            contentHtml = `
+                ${subSegHtml}
+                <div class="stfm-row" style="justify-content:space-between;margin-bottom:9px;">
+                    <span class="stfm-hint" style="margin:0 !important;">给指定标签/状态栏/正则卡片单独换字体或调样式</span>
+                    <button type="button" class="stfm-btn stfm-btn-primary stfm-btn-xs" id="stfm-add-tag-btn">
+                        <i class="fa-solid fa-plus"></i> 新增标签
+                    </button>
+                </div>
+                ${tagItemsHtml}
+            `;
+        }
     }
 
     return `
         <div class="stfm-scope-tabs">${tabsHtml}</div>
         ${contentHtml}
+    `;
+}
+
+/**
+ * 渲染单个字体卡片（支持重命名 + 二次删除确认）
+ */
+function renderFontCardHtml(f, kind) {
+    const isRenaming = uiState.renamingFontId === f.id;
+    const isConfirmingDel = uiState.confirmDeleteFontId === f.id;
+    const toggleAttr = kind === 'local' ? `data-local-font-toggle="${escapeHtml(f.id)}"` : `data-css-font-toggle="${escapeHtml(f.id)}"`;
+    const metaLine = kind === 'local'
+        ? `本地文件：${escapeHtml(f.fileName)} · ${formatFileSize(f.size)}`
+        : `${f.type === 'font' ? '字体直链' : 'CSS 链接'} · font-family: ${escapeHtml(f.fontFamily)}`;
+
+    return `
+        <div class="stfm-font-item">
+            <div class="stfm-font-top">
+                <span class="stfm-font-name">${escapeHtml(f.name || f.fontFamily)}</span>
+                <div class="stfm-row">
+                    ${renderToggleBtn(f.enabled, toggleAttr)}
+                    <button type="button" class="stfm-icon-btn" style="width:26px !important;height:26px !important;" data-font-rename-open="${escapeHtml(f.id)}" title="修改字体名字">
+                        <i class="fa-solid fa-pen"></i>
+                    </button>
+                    <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-font-del-ask="${escapeHtml(f.id)}" title="删除字体">
+                        <i class="fa-solid fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+
+            ${isRenaming ? `
+                <div class="stfm-rename-box">
+                    <div class="stfm-field" style="margin-bottom:0;">
+                        <div class="stfm-field-label"><span>显示名称</span></div>
+                        <input type="text" class="stfm-input" data-rename-name="${escapeHtml(f.id)}" value="${escapeHtml(f.name || f.fontFamily)}" placeholder="输入自定义好记的名字">
+                    </div>
+                    ${kind === 'css' ? `
+                        <div class="stfm-field" style="margin-bottom:0;">
+                            <div class="stfm-field-label"><span>font-family（CSS 字体族名）</span></div>
+                            <input type="text" class="stfm-input" data-rename-family="${escapeHtml(f.id)}" value="${escapeHtml(f.fontFamily)}" placeholder="如 Noto Serif CJK">
+                        </div>
+                    ` : ''}
+                    <div class="stfm-row" style="justify-content:flex-end;">
+                        <button type="button" class="stfm-btn stfm-btn-xs" data-font-rename-cancel="1">取消</button>
+                        <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-primary" data-font-rename-save="${kind}:${escapeHtml(f.id)}">保存名称</button>
+                    </div>
+                </div>
+            ` : ''}
+
+            ${isConfirmingDel ? `
+                <div class="stfm-confirm-bar">
+                    <span>确定删除「${escapeHtml(f.name || f.fontFamily)}」吗？</span>
+                    <div class="stfm-row">
+                        <button type="button" class="stfm-btn stfm-btn-xs" data-font-del-cancel="1">取消</button>
+                        <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-font-del-confirm="${kind}:${escapeHtml(f.id)}">确认删除</button>
+                    </div>
+                </div>
+            ` : ''}
+
+            <div class="stfm-font-meta">${metaLine}</div>
+            <div class="stfm-font-preview" style="font-family: '${escapeHtml(f.fontFamily)}', sans-serif !important;">
+                春风拂面，文字如诗 AaBb 12345
+            </div>
+        </div>
     `;
 }
 
@@ -391,45 +595,12 @@ function renderFontsTabHtml() {
     const cssList = settings.cssFonts || [];
 
     const localHtml = localList.length === 0
-        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未上传本地字体。本地字体存在浏览器 IndexedDB 中，不会拖慢酒馆配置保存。</div>'
-        : localList.map(f => `
-            <div class="stfm-font-item">
-                <div class="stfm-font-top">
-                    <span class="stfm-font-name">${escapeHtml(f.name)}</span>
-                    <div class="stfm-row">
-                        ${renderToggleBtn(f.enabled, `data-local-font-toggle="${escapeHtml(f.id)}"`)}
-                        <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-local-font-del="${escapeHtml(f.id)}" title="删除">
-                            <i class="fa-solid fa-trash"></i>
-                        </button>
-                    </div>
-                </div>
-                <div class="stfm-font-meta">文件：${escapeHtml(f.fileName)} · ${formatFileSize(f.size)} · 字体族：${escapeHtml(f.fontFamily)}</div>
-                <div class="stfm-font-preview" style="font-family: '${escapeHtml(f.fontFamily)}', sans-serif !important;">
-                    春风拂面，文字如诗 AaBb 12345
-                </div>
-            </div>
-        `).join('');
+        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未上传本地字体。本地字体存于浏览器 IndexedDB，不会拖慢酒馆配置保存。</div>'
+        : localList.map(f => renderFontCardHtml(f, 'local')).join('');
 
     const cssHtml = cssList.length === 0
-        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未导入 CSS / 网络字体链接。支持 Google Fonts、中文网字计划、以及 .woff2/.ttf/.otf 直链。</div>'
-        : cssList.map(f => `
-            <div class="stfm-font-item">
-                <div class="stfm-font-top">
-                    <span class="stfm-font-name">${escapeHtml(f.name || f.fontFamily)}</span>
-                    <div class="stfm-row">
-                        ${renderToggleBtn(f.enabled, `data-css-font-toggle="${escapeHtml(f.id)}"`)}
-                        <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-css-font-del="${escapeHtml(f.id)}" title="删除">
-                            <i class="fa-solid fa-trash"></i>
-                        </button>
-                    </div>
-                </div>
-                <div class="stfm-font-meta">${f.type === 'font' ? '字体直链' : 'CSS 链接'} · 字体族：${escapeHtml(f.fontFamily)}</div>
-                <div class="stfm-font-meta">${escapeHtml(f.url)}</div>
-                <div class="stfm-font-preview" style="font-family: '${escapeHtml(f.fontFamily)}', sans-serif !important;">
-                    春风拂面，文字如诗 AaBb 12345
-                </div>
-            </div>
-        `).join('');
+        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">暂未导入网络字体。支持整段 @import CSS 代码、Google Fonts、中文网字计划及字体直链。</div>'
+        : cssList.map(f => renderFontCardHtml(f, 'css')).join('');
 
     return `
         <div class="stfm-card">
@@ -446,18 +617,24 @@ function renderFontsTabHtml() {
 
         <div class="stfm-card">
             <div class="stfm-card-header">
-                <span class="stfm-card-title"><i class="fa-solid fa-link"></i> 导入 CSS / 字体链接</span>
+                <span class="stfm-card-title"><i class="fa-solid fa-link"></i> 导入 CSS 代码 / 字体链接</span>
+                <button type="button" class="stfm-btn stfm-btn-xs" id="stfm-detect-family-btn" title="自动解析链接与 font-family">智能识别</button>
             </div>
             <div class="stfm-field">
-                <div class="stfm-field-label"><span>CSS 链接或字体文件直链</span></div>
-                <div class="stfm-row">
-                    <input type="text" class="stfm-input" id="stfm-css-url" placeholder="https://fonts.googleapis.com/css2?... 或 .woff2">
-                    <button type="button" class="stfm-btn stfm-btn-xs" id="stfm-detect-family-btn" title="尝试自动识别 font-family">识别</button>
+                <div class="stfm-field-label"><span>直接粘贴 @import CSS 代码或纯链接</span></div>
+                <textarea class="stfm-textarea" id="stfm-css-url" placeholder='支持直接整段粘贴，例如：
+@import url("https://fontsapi.zeoseven.com/285/main/result.css");
+body { font-family: "Noto Serif CJK"; }'></textarea>
+            </div>
+            <div class="stfm-row" style="margin-bottom:10px;">
+                <div class="stfm-field" style="flex:1;margin-bottom:0;">
+                    <div class="stfm-field-label"><span>显示名称（可自定义）</span></div>
+                    <input type="text" class="stfm-input" id="stfm-css-name" placeholder="留空则用字体族名">
                 </div>
-            </div>
-            <div class="stfm-field">
-                <div class="stfm-field-label"><span>字体族名称 (font-family)</span></div>
-                <input type="text" class="stfm-input" id="stfm-css-family" placeholder="如：Noto Serif SC / LXGW WenKai">
+                <div class="stfm-field" style="flex:1;margin-bottom:0;">
+                    <div class="stfm-field-label"><span>font-family</span></div>
+                    <input type="text" class="stfm-input" id="stfm-css-family" placeholder="自动识别或手动填写">
+                </div>
             </div>
             <button type="button" class="stfm-btn stfm-btn-primary" id="stfm-add-css-btn" style="width:100% !important;">
                 <i class="fa-solid fa-plus"></i> 添加网络字体
@@ -485,8 +662,7 @@ function renderFontsTabHtml() {
  */
 function resolveStyleTarget(prefix) {
     if (prefix.startsWith('scope.')) {
-        const key = prefix.slice('scope.'.length);
-        return settings.scopes[key] || null;
+        return settings.scopes[prefix.slice('scope.'.length)] || null;
     }
     if (prefix === 'dialogue') {
         return settings.dialogue;
@@ -495,7 +671,17 @@ function resolveStyleTarget(prefix) {
         const id = prefix.slice('sym.'.length);
         return (settings.customSymbols || []).find(s => s.id === id) || null;
     }
+    if (prefix.startsWith('tag.')) {
+        const id = prefix.slice('tag.'.length);
+        return (settings.customTags || []).find(t => t.id === id) || null;
+    }
     return null;
+}
+
+function closeAllDropdowns(exceptEl = null) {
+    document.querySelectorAll('#stfm-panel .stfm-dd.is-open').forEach(dd => {
+        if (dd !== exceptEl) dd.classList.remove('is-open');
+    });
 }
 
 /**
@@ -522,12 +708,80 @@ function renderPanelBody() {
 }
 
 /**
+ * 统一更新某项样式属性
+ */
+function applyFieldUpdate(prefix, field, newVal) {
+    const target = resolveStyleTarget(prefix);
+    if (!target) return;
+    target[field] = newVal;
+    if (newVal && !target.enabled) {
+        target.enabled = true;
+        if (prefix === 'dialogue' || prefix.startsWith('sym.')) {
+            refreshStylesAndSymbols(false);
+        } else {
+            scheduleStyleRefresh();
+        }
+    } else {
+        scheduleStyleRefresh();
+    }
+    scheduleSave();
+}
+
+/**
  * 绑定内容区交互事件
  */
 function bindPanelBodyEvents(bodyEl) {
-    // 阻止冒泡容器
     bodyEl.querySelectorAll('[data-stop-prop]').forEach(el => {
         el.addEventListener('click', (e) => e.stopPropagation());
+    });
+
+    // 自绘美化下拉框展开/收起
+    bodyEl.querySelectorAll('[data-dd-trigger]').forEach(trigger => {
+        trigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const dd = trigger.closest('[data-dd-root]');
+            if (!dd) return;
+            const willOpen = !dd.classList.contains('is-open');
+            closeAllDropdowns(dd);
+            dd.classList.toggle('is-open', willOpen);
+        });
+    });
+
+    // 自绘美化下拉框选中项
+    bodyEl.querySelectorAll('[data-dd-select]').forEach(opt => {
+        opt.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const [prefix, field] = opt.dataset.ddSelect.split(':');
+            const val = opt.dataset.ddValue ?? '';
+            applyFieldUpdate(prefix, field, val);
+            closeAllDropdowns();
+            renderPanelBody();
+        });
+    });
+
+    // 滑块 +/- 0.5 精准微调按钮
+    bodyEl.querySelectorAll('[data-step-bind]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const [prefix, field, deltaStr] = btn.dataset.stepBind.split(':');
+            const delta = parseFloat(deltaStr);
+            const target = resolveStyleTarget(prefix);
+            if (!target) return;
+
+            const isSize = field === 'fontSize';
+            const parsed = parseNumericWithUnit(target[field], isSize ? 16 : 0, 'px');
+            const minVal = isSize ? 8 : -4;
+            const maxVal = isSize ? 48 : 16;
+            const nextNum = Math.min(maxVal, Math.max(minVal, parsed.num + delta));
+            const formatted = `${formatStepNumber(nextNum)}${parsed.unit}`;
+
+            applyFieldUpdate(prefix, field, formatted);
+
+            // 同步滑块与输入框显示（不整页重绘，手感丝滑）
+            const textEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:${field}:text"]`);
+            const rangeEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:${field}:range"]`);
+            if (textEl) textEl.value = formatted;
+            if (rangeEl) rangeEl.value = String(nextNum);
+        });
     });
 
     // 子标签切换
@@ -538,7 +792,15 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 全局/页面/正文/对话 启用开关（自定义 switch）
+    // 自定义子切换（符号包裹 / 标签状态栏）
+    bodyEl.querySelectorAll('[data-custom-subtab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            uiState.customSubTab = btn.dataset.customSubtab;
+            renderPanelBody();
+        });
+    });
+
+    // 全局/页面/正文/对话 启用开关
     bodyEl.querySelectorAll('[data-toggle-scope]').forEach(btn => {
         btn.addEventListener('click', () => {
             const key = btn.dataset.toggleScope;
@@ -584,32 +846,15 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 5项样式字段绑定（实时零卡顿更新 CSS）
+    // 颜色 / 字号 / 字距 输入与滑块绑定
     bodyEl.querySelectorAll('[data-style-bind]').forEach(input => {
         const [prefix, field, subType] = input.dataset.styleBind.split(':');
-        const target = resolveStyleTarget(prefix);
-        if (!target) return;
-
-        const handleUpdate = (newVal) => {
-            target[field] = newVal;
-            if (newVal && !target.enabled) {
-                target.enabled = true;
-                if (prefix === 'dialogue' || prefix.startsWith('sym.')) {
-                    refreshStylesAndSymbols(false);
-                } else {
-                    scheduleStyleRefresh();
-                }
-            } else {
-                scheduleStyleRefresh();
-            }
-            scheduleSave();
-        };
 
         if (field === 'color' && subType === 'picker') {
             input.addEventListener('input', () => {
                 const textEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:color:text"]`);
                 if (textEl) textEl.value = input.value;
-                handleUpdate(input.value);
+                applyFieldUpdate(prefix, field, input.value);
             });
         } else if (field === 'color' && subType === 'text') {
             input.addEventListener('input', () => {
@@ -618,28 +863,24 @@ function bindPanelBodyEvents(bodyEl) {
                 if (pickerEl && /^#[0-9a-fA-F]{6}$/.test(val)) {
                     pickerEl.value = val;
                 }
-                handleUpdate(val);
+                applyFieldUpdate(prefix, field, val);
             });
         } else if ((field === 'fontSize' || field === 'letterSpacing') && subType === 'range') {
             input.addEventListener('input', () => {
                 const formatted = `${input.value}px`;
                 const textEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:${field}:text"]`);
                 if (textEl) textEl.value = formatted;
-                handleUpdate(formatted);
+                applyFieldUpdate(prefix, field, formatted);
             });
         } else if ((field === 'fontSize' || field === 'letterSpacing') && subType === 'text') {
             input.addEventListener('input', () => {
                 const val = input.value.trim();
                 const rangeEl = bodyEl.querySelector(`[data-style-bind="${CSS.escape(prefix)}:${field}:range"]`);
-                const num = parseNumericForSlider(val, null);
-                if (rangeEl && num !== null) {
-                    rangeEl.value = num;
+                const parsed = parseNumericWithUnit(val, null, 'px');
+                if (rangeEl && parsed.num !== null) {
+                    rangeEl.value = String(parsed.num);
                 }
-                handleUpdate(val);
-            });
-        } else {
-            input.addEventListener('change', () => {
-                handleUpdate(input.value);
+                applyFieldUpdate(prefix, field, val);
             });
         }
     });
@@ -657,27 +898,23 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 新增自定义符号
-    const addSymBtn = bodyEl.querySelector('#stfm-add-sym-btn');
-    if (addSymBtn) {
-        addSymBtn.addEventListener('click', () => {
-            const newSym = {
-                id: genId('sym'),
-                name: '新符号规则',
-                open: '《',
-                close: '》',
-                matchMarkdown: false,
-                ...createEmptyStyle({ enabled: true }),
-            };
-            settings.customSymbols.push(newSym);
-            uiState.expandedSymbolId = newSym.id;
-            refreshStylesAndSymbols(false);
-            scheduleSave();
-            renderPanelBody();
-        });
-    }
+    // ================= 自定义符号 =================
+    bodyEl.querySelector('#stfm-add-sym-btn')?.addEventListener('click', () => {
+        const newSym = {
+            id: genId('sym'),
+            name: '新符号规则',
+            open: '《',
+            close: '》',
+            matchMarkdown: false,
+            ...createEmptyStyle({ enabled: true }),
+        };
+        settings.customSymbols.push(newSym);
+        uiState.expandedSymbolId = newSym.id;
+        refreshStylesAndSymbols(false);
+        scheduleSave();
+        renderPanelBody();
+    });
 
-    // 展开/收起自定义符号
     bodyEl.querySelectorAll('[data-sym-expand]').forEach(el => {
         el.addEventListener('click', () => {
             const id = el.dataset.symExpand;
@@ -686,7 +923,6 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 开关自定义符号
     bodyEl.querySelectorAll('[data-sym-toggle]').forEach(btn => {
         btn.addEventListener('click', () => {
             const sym = (settings.customSymbols || []).find(s => s.id === btn.dataset.symToggle);
@@ -699,7 +935,6 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 修改自定义符号元信息（名称/左符号/右符号）
     bodyEl.querySelectorAll('[data-sym-meta]').forEach(input => {
         const [id, key] = input.dataset.symMeta.split(':');
         const sym = (settings.customSymbols || []).find(s => s.id === id);
@@ -714,7 +949,6 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // Markdown 兼容开关
     bodyEl.querySelectorAll('[data-sym-md]').forEach(btn => {
         btn.addEventListener('click', () => {
             const sym = (settings.customSymbols || []).find(s => s.id === btn.dataset.symMd);
@@ -727,7 +961,6 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 删除自定义符号
     bodyEl.querySelectorAll('[data-sym-delete]').forEach(btn => {
         btn.addEventListener('click', () => {
             const id = btn.dataset.symDelete;
@@ -740,7 +973,79 @@ function bindPanelBodyEvents(bodyEl) {
         });
     });
 
-    // 本地字体上传（点击 + 拖拽）
+    // ================= 自定义标签 / 状态栏 =================
+    bodyEl.querySelector('#stfm-add-tag-btn')?.addEventListener('click', () => {
+        const newTag = {
+            id: genId('tag'),
+            name: '状态栏 / 自定义标签',
+            selector: 'status',
+            includeChildren: true,
+            ...createEmptyStyle({ enabled: true }),
+        };
+        settings.customTags.push(newTag);
+        uiState.expandedTagId = newTag.id;
+        scheduleStyleRefresh();
+        scheduleSave();
+        renderPanelBody();
+    });
+
+    bodyEl.querySelectorAll('[data-tag-expand]').forEach(el => {
+        el.addEventListener('click', () => {
+            const id = el.dataset.tagExpand;
+            uiState.expandedTagId = uiState.expandedTagId === id ? null : id;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-tag-toggle]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tag = (settings.customTags || []).find(t => t.id === btn.dataset.tagToggle);
+            if (tag) {
+                tag.enabled = !tag.enabled;
+                scheduleStyleRefresh();
+                scheduleSave();
+                renderPanelBody();
+            }
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-tag-meta]').forEach(input => {
+        const [id, key] = input.dataset.tagMeta.split(':');
+        const tag = (settings.customTags || []).find(t => t.id === id);
+        if (!tag) return;
+        input.addEventListener('change', () => {
+            tag[key] = input.value;
+            scheduleStyleRefresh();
+            scheduleSave();
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-tag-children]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tag = (settings.customTags || []).find(t => t.id === btn.dataset.tagChildren);
+            if (tag) {
+                tag.includeChildren = tag.includeChildren === false;
+                scheduleStyleRefresh();
+                scheduleSave();
+                renderPanelBody();
+            }
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-tag-delete]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.tagDelete;
+            settings.customTags = (settings.customTags || []).filter(t => t.id !== id);
+            if (uiState.expandedTagId === id) uiState.expandedTagId = null;
+            scheduleStyleRefresh();
+            scheduleSave();
+            renderPanelBody();
+            showToast('已删除标签规则');
+        });
+    });
+
+    // ================= 字体库：上传本地字体 =================
     const uploadBox = bodyEl.querySelector('#stfm-upload-box');
     const fileInput = bodyEl.querySelector('#stfm-file-input');
     if (uploadBox && fileInput) {
@@ -799,113 +1104,190 @@ function bindPanelBodyEvents(bodyEl) {
         });
     }
 
-    // 本地字体开关 & 删除
-    bodyEl.querySelectorAll('[data-local-font-toggle]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const meta = (settings.localFontsMeta || []).find(f => f.id === btn.dataset.localFontToggle);
-            if (!meta) return;
-            meta.enabled = !meta.enabled;
-            if (meta.enabled) {
-                await loadLocalFont(meta);
-            } else {
-                unloadLocalFont(meta.id);
-            }
-            scheduleSave();
-            renderPanelBody();
-        });
-    });
-
-    bodyEl.querySelectorAll('[data-local-font-del]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const id = btn.dataset.localFontDel;
-            await deleteLocalFontFromDB(id);
-            settings.localFontsMeta = (settings.localFontsMeta || []).filter(f => f.id !== id);
-            scheduleSave();
-            renderPanelBody();
-            showToast('已删除本地字体');
-        });
-    });
-
-    // CSS / 字体链接自动识别
+    // ================= 字体库：智能解析 CSS 代码块或链接 =================
     const detectBtn = bodyEl.querySelector('#stfm-detect-family-btn');
     const urlInput = bodyEl.querySelector('#stfm-css-url');
+    const nameInput = bodyEl.querySelector('#stfm-css-name');
     const familyInput = bodyEl.querySelector('#stfm-css-family');
-    if (detectBtn && urlInput && familyInput) {
-        detectBtn.addEventListener('click', async () => {
-            const url = urlInput.value.trim();
-            if (!url) {
-                showToast('请先输入链接');
-                return;
-            }
-            detectBtn.textContent = '...';
-            const detected = await detectFontFamilyFromUrl(url);
-            detectBtn.textContent = '识别';
-            if (detected) {
-                familyInput.value = detected;
-                showToast(`识别到字体：${detected}`);
-            } else {
-                showToast('未能自动识别，请手动填写 font-family');
+
+    // 粘贴完整 CSS 时自动实时预填 font-family，免手动点识别
+    if (urlInput && familyInput) {
+        urlInput.addEventListener('input', () => {
+            const parsed = parseCssFontInput(urlInput.value);
+            if (parsed.fontFamily && !familyInput.value.trim()) {
+                familyInput.value = parsed.fontFamily;
             }
         });
     }
 
-    // 添加 CSS / 网络字体
+    if (detectBtn && urlInput && familyInput) {
+        detectBtn.addEventListener('click', async () => {
+            const raw = urlInput.value.trim();
+            if (!raw) {
+                showToast('请先粘贴 CSS 代码或链接');
+                return;
+            }
+            detectBtn.textContent = '识别中...';
+            const res = await detectFontFamilyFromUrl(raw);
+            detectBtn.textContent = '智能识别';
+            if (res.fontFamily) {
+                familyInput.value = res.fontFamily;
+                showToast(`识别成功：${res.fontFamily}`);
+            } else if (res.url) {
+                showToast('已提取链接，请手动填写 font-family');
+            } else {
+                showToast('未识别到有效链接，请检查输入');
+            }
+        });
+    }
+
     const addCssBtn = bodyEl.querySelector('#stfm-add-css-btn');
     if (addCssBtn && urlInput && familyInput) {
         addCssBtn.addEventListener('click', async () => {
-            const url = urlInput.value.trim();
-            if (!url || !/^https?:\/\//i.test(url)) {
-                showToast('请输入有效的 http(s) 链接');
+            const raw = urlInput.value.trim();
+            if (!raw) {
+                showToast('请粘贴 CSS 代码或字体链接');
                 return;
             }
-            let family = familyInput.value.trim();
-            if (!family) {
-                family = await detectFontFamilyFromUrl(url);
-            }
-            if (!family) {
-                showToast('请填写字体族名称 (font-family)');
+            const parsed = parseCssFontInput(raw);
+            let finalUrl = parsed.url;
+            let family = familyInput.value.trim() || parsed.fontFamily;
+
+            if (!finalUrl || !/^https?:\/\//i.test(finalUrl)) {
+                showToast('未找到有效的 http(s) 链接');
                 return;
             }
+            if (!family) {
+                const detected = await detectFontFamilyFromUrl(raw);
+                family = detected.fontFamily;
+            }
+            if (!family) {
+                showToast('请填写 font-family 字体族名称');
+                return;
+            }
+
+            const displayName = (nameInput?.value || '').trim() || family;
             const item = {
                 id: genId('cssfont'),
-                name: family,
+                name: displayName,
                 fontFamily: family,
-                url,
-                type: isDirectFontUrl(url) ? 'font' : 'css',
+                url: finalUrl,
+                type: isDirectFontUrl(finalUrl) ? 'font' : 'css',
                 enabled: true,
             };
             settings.cssFonts.push(item);
             await loadCssOrRemoteFont(item);
             scheduleSave();
             renderPanelBody();
-            showToast(`已导入网络字体：${family}`);
+            showToast(`已导入网络字体：${displayName}`);
         });
     }
 
-    // CSS 字体开关 & 删除
-    bodyEl.querySelectorAll('[data-css-font-toggle]').forEach(btn => {
+    // 本地 & CSS 字体开关
+    bodyEl.querySelectorAll('[data-local-font-toggle]').forEach(btn => {
         btn.addEventListener('click', async () => {
-            const item = (settings.cssFonts || []).find(f => f.id === btn.dataset.cssFontToggle);
-            if (!item) return;
-            item.enabled = !item.enabled;
-            if (item.enabled) {
-                await loadCssOrRemoteFont(item);
-            } else {
-                unloadCssOrRemoteFont(item.id);
-            }
+            const meta = (settings.localFontsMeta || []).find(f => f.id === btn.dataset.localFontToggle);
+            if (!meta) return;
+            meta.enabled = !meta.enabled;
+            if (meta.enabled) await loadLocalFont(meta);
+            else unloadLocalFont(meta.id);
             scheduleSave();
             renderPanelBody();
         });
     });
 
-    bodyEl.querySelectorAll('[data-css-font-del]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const id = btn.dataset.cssFontDel;
-            unloadCssOrRemoteFont(id);
-            settings.cssFonts = (settings.cssFonts || []).filter(f => f.id !== id);
+    bodyEl.querySelectorAll('[data-css-font-toggle]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const item = (settings.cssFonts || []).find(f => f.id === btn.dataset.cssFontToggle);
+            if (!item) return;
+            item.enabled = !item.enabled;
+            if (item.enabled) await loadCssOrRemoteFont(item);
+            else unloadCssOrRemoteFont(item.id);
             scheduleSave();
             renderPanelBody();
-            showToast('已移除网络字体');
+        });
+    });
+
+    // ================= 字体重命名 =================
+    bodyEl.querySelectorAll('[data-font-rename-open]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.fontRenameOpen;
+            uiState.renamingFontId = uiState.renamingFontId === id ? null : id;
+            uiState.confirmDeleteFontId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-font-rename-cancel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            uiState.renamingFontId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-font-rename-save]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const [kind, id] = btn.dataset.fontRenameSave.split(':');
+            const newName = (bodyEl.querySelector(`[data-rename-name="${CSS.escape(id)}"]`)?.value || '').trim();
+            if (!newName) {
+                showToast('字体名字不能为空');
+                return;
+            }
+            if (kind === 'local') {
+                const meta = (settings.localFontsMeta || []).find(f => f.id === id);
+                if (meta) meta.name = newName;
+            } else {
+                const item = (settings.cssFonts || []).find(f => f.id === id);
+                if (item) {
+                    const newFamily = (bodyEl.querySelector(`[data-rename-family="${CSS.escape(id)}"]`)?.value || '').trim();
+                    item.name = newName;
+                    if (newFamily && newFamily !== item.fontFamily) {
+                        unloadCssOrRemoteFont(item.id);
+                        item.fontFamily = newFamily;
+                        if (item.enabled) await loadCssOrRemoteFont(item);
+                    }
+                }
+            }
+            uiState.renamingFontId = null;
+            scheduleStyleRefresh();
+            scheduleSave();
+            renderPanelBody();
+            showToast('字体名称已更新');
+        });
+    });
+
+    // ================= 删除字体二次确认（防手滑） =================
+    bodyEl.querySelectorAll('[data-font-del-ask]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.fontDelAsk;
+            uiState.confirmDeleteFontId = uiState.confirmDeleteFontId === id ? null : id;
+            uiState.renamingFontId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-font-del-cancel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            uiState.confirmDeleteFontId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-font-del-confirm]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const [kind, id] = btn.dataset.fontDelConfirm.split(':');
+            if (kind === 'local') {
+                await deleteLocalFontFromDB(id);
+                settings.localFontsMeta = (settings.localFontsMeta || []).filter(f => f.id !== id);
+            } else {
+                unloadCssOrRemoteFont(id);
+                settings.cssFonts = (settings.cssFonts || []).filter(f => f.id !== id);
+            }
+            uiState.confirmDeleteFontId = null;
+            scheduleStyleRefresh();
+            scheduleSave();
+            renderPanelBody();
+            showToast('已删除该字体');
         });
     });
 }
@@ -921,7 +1303,7 @@ function applyPanelTheme(theme) {
         themeBtn.innerHTML = t === 'dark'
             ? '<i class="fa-solid fa-sun"></i>'
             : '<i class="fa-solid fa-moon"></i>';
-        themeBtn.title = t === 'dark' ? '切换浅色奶油面板' : '切换深色丝绒面板';
+        themeBtn.title = t === 'dark' ? '切换浅色奶油面板' : '切换深色暖炭面板';
     }
 }
 
@@ -938,7 +1320,6 @@ function createFloatingPanel() {
     panel.setAttribute('data-stfm-theme', initTheme);
     panel.style.setProperty('--stfm-opacity', String(settings.panel.opacity ?? 0.96));
 
-    // 仅桌面端还原精确位置；移动端默认左右居中避免跑偏
     if (window.innerWidth > 520 && typeof settings.panel.x === 'number' && typeof settings.panel.y === 'number') {
         const clampedX = Math.max(8, Math.min(window.innerWidth - 160, settings.panel.x));
         const clampedY = Math.max(8, Math.min(window.innerHeight - 80, settings.panel.y));
@@ -990,6 +1371,9 @@ function createFloatingPanel() {
 
     document.body.appendChild(panel);
 
+    // 点击面板空白处自动关闭已打开的美化下拉菜单
+    panel.addEventListener('click', () => closeAllDropdowns());
+
     // 最小化小胶囊
     const miniBtn = document.createElement('button');
     miniBtn.id = 'stfm-mini-btn';
@@ -1001,7 +1385,6 @@ function createFloatingPanel() {
 
     panel.querySelector('#stfm-header-actions')?.addEventListener('click', (e) => e.stopPropagation());
 
-    // 主标签切换
     panel.querySelectorAll('.stfm-main-tab').forEach(btn => {
         btn.addEventListener('click', () => {
             uiState.mainTab = btn.dataset.mainTab;
@@ -1009,7 +1392,6 @@ function createFloatingPanel() {
         });
     });
 
-    // 总开关
     const masterToggle = panel.querySelector('#stfm-master-toggle');
     masterToggle.addEventListener('click', () => {
         settings.enabled = !settings.enabled;
@@ -1020,7 +1402,6 @@ function createFloatingPanel() {
         syncDrawerToggle();
     });
 
-    // 面板明暗主题切换（浅色奶油 / 深色丝绒）
     const themeBtn = panel.querySelector('#stfm-theme-btn');
     themeBtn.addEventListener('click', () => {
         settings.panel.theme = settings.panel.theme === 'dark' ? 'light' : 'dark';
@@ -1028,7 +1409,6 @@ function createFloatingPanel() {
         scheduleSave();
     });
 
-    // 透明度滑块（实时透视看效果）
     const opacitySlider = panel.querySelector('#stfm-opacity-slider');
     const opacityValEl = panel.querySelector('#stfm-opacity-val');
     opacitySlider.addEventListener('input', () => {
@@ -1039,7 +1419,6 @@ function createFloatingPanel() {
         scheduleSave();
     });
 
-    // 按住透视按钮（支持鼠标 & 触屏）
     const peekBtn = panel.querySelector('#stfm-peek-btn');
     const startPeek = () => panel.classList.add('stfm-peek');
     const endPeek = () => panel.classList.remove('stfm-peek');
@@ -1049,7 +1428,6 @@ function createFloatingPanel() {
     window.addEventListener('touchend', endPeek);
     window.addEventListener('touchcancel', endPeek);
 
-    // 收起 & 关闭
     panel.querySelector('#stfm-min-btn').addEventListener('click', () => {
         panel.classList.add('stfm-hidden');
         miniBtn.classList.remove('stfm-hidden');
@@ -1067,7 +1445,6 @@ function createFloatingPanel() {
         openFloatingPanel();
     });
 
-    // 拖拽支持（桌面 + 移动端，保持固定宽度不抖动）
     makeDraggable(panel, panel.querySelector('#stfm-drag-handle'), (x, y) => {
         settings.panel.x = x;
         settings.panel.y = y;
@@ -1150,9 +1527,6 @@ function toggleFloatingPanel() {
     }
 }
 
-/**
- * 注入魔法棒菜单 (#extensionsMenu) 入口
- */
 function mountMagicWandMenuItem() {
     const menu = document.getElementById('extensionsMenu');
     if (!menu || document.getElementById('stfm-menu-item')) return;
@@ -1176,9 +1550,6 @@ function mountMagicWandMenuItem() {
     menu.appendChild(item);
 }
 
-/**
- * 在扩展设置抽屉 (#extensions_settings2) 添加轻量快捷入口
- */
 function mountExtensionDrawer() {
     const container = document.getElementById('extensions_settings2');
     if (!container || document.getElementById('stfm-drawer-settings')) return;
@@ -1227,9 +1598,6 @@ function syncDrawerToggle() {
     if (el) el.checked = settings.enabled;
 }
 
-/**
- * 绑定 SillyTavern 核心事件（增量处理，零卡顿）
- */
 function bindSTEvents() {
     const ctx = getContextSafe();
     if (!ctx || !ctx.eventSource || !ctx.eventTypes) return;
@@ -1272,9 +1640,6 @@ function bindSTEvents() {
     }
 }
 
-/**
- * 插件初始化入口
- */
 async function init() {
     const ctx = getContextSafe();
     if (!ctx) {
@@ -1298,7 +1663,7 @@ async function init() {
     bindSTEvents();
     processAllMessagesSliced(settings, false);
 
-    console.log('[ST-FontManager] 字体管理插件已加载');
+    console.log('[ST-FontManager] 字体管理插件已加载 v1.2.0');
 }
 
 if (typeof jQuery !== 'undefined') {

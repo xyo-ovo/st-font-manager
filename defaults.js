@@ -28,9 +28,9 @@ export function createEmptyStyle(overrides = {}) {
         enabled: false,
         color: '',
         fontFamily: '',
-        fontSize: '',       // 如 "16px" 或 "1.05em" 或纯数字(默认px)
-        fontWeight: '',     // 如 "400", "700"
-        letterSpacing: '',  // 如 "0.5px" 或 "0.05em"
+        fontSize: '',
+        fontWeight: '',
+        letterSpacing: '',
         ...overrides,
     };
 }
@@ -66,7 +66,7 @@ export function createDefaultSettings() {
                 name: '星号动作 / 描写',
                 open: '*',
                 close: '*',
-                matchMarkdown: true, // 同时匹配 <em>
+                matchMarkdown: true,
                 ...createEmptyStyle({ enabled: false }),
             },
             {
@@ -86,25 +86,26 @@ export function createDefaultSettings() {
                 ...createEmptyStyle({ enabled: false }),
             },
         ],
-        // 外部 CSS 链接或字体文件直链
-        cssFonts: [
-            // { id, name, fontFamily, url, type: 'css' | 'font', enabled: true }
+        // 自定义标签 / 选择器包裹（如 status、details、.status-card 等，专为状态栏/正则卡片换字体设计）
+        customTags: [
+            {
+                id: 'tag_details',
+                name: '折叠面板 / 状态栏示例',
+                selector: 'details',
+                includeChildren: true,
+                ...createEmptyStyle({ enabled: false }),
+            },
         ],
-        // 本地字体元信息列表（二进制存在 IndexedDB 中，这里仅存轻量元信息）
-        localFontsMeta: [
-            // { id, name, fontFamily, fileName, size, enabled: true }
-        ],
+        cssFonts: [],
+        localFontsMeta: [],
     };
 }
 
-/**
- * 深度合并默认配置，保证版本升级不丢字段
- */
 export function mergeSettings(saved) {
     const def = createDefaultSettings();
     if (!saved || typeof saved !== 'object') return def;
 
-    const merged = {
+    return {
         ...def,
         ...saved,
         panel: { ...def.panel, ...(saved.panel || {}) },
@@ -127,8 +128,14 @@ export function mergeSettings(saved) {
                 ...item,
             }))
             : def.customSymbols,
+        customTags: Array.isArray(saved.customTags)
+            ? saved.customTags.map(item => ({
+                includeChildren: true,
+                ...createEmptyStyle(),
+                ...item,
+            }))
+            : def.customTags,
         cssFonts: Array.isArray(saved.cssFonts) ? saved.cssFonts : [],
         localFontsMeta: Array.isArray(saved.localFontsMeta) ? saved.localFontsMeta : [],
     };
-    return merged;
 }
