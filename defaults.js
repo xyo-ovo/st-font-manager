@@ -98,7 +98,49 @@ export function createDefaultSettings() {
         ],
         cssFonts: [],
         localFontsMeta: [],
+        // 预设方案与酒馆主题绑定
+        autoSwitchByTheme: true,
+        activePresetId: null,
+        presets: [
+            // { id, name, updatedAt, data: { scopes, dialogue, customSymbols, customTags } }
+        ],
+        themeBindings: {
+            // [stThemeName]: presetId
+        },
     };
+}
+
+export function extractStyleSnapshot(settings) {
+    return JSON.parse(JSON.stringify({
+        scopes: settings.scopes,
+        dialogue: settings.dialogue,
+        customSymbols: settings.customSymbols || [],
+        customTags: settings.customTags || [],
+    }));
+}
+
+export function applyStyleSnapshot(settings, snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return;
+    const copy = JSON.parse(JSON.stringify(snapshot));
+    const def = createDefaultSettings();
+    settings.scopes = {
+        global: createEmptyStyle(copy.scopes?.global),
+        page: createEmptyStyle(copy.scopes?.page),
+        body: createEmptyStyle(copy.scopes?.body),
+    };
+    settings.dialogue = {
+        ...def.dialogue,
+        ...(copy.dialogue || {}),
+        pairs: Array.isArray(copy.dialogue?.pairs) && copy.dialogue.pairs.length > 0
+            ? copy.dialogue.pairs
+            : def.dialogue.pairs,
+    };
+    settings.customSymbols = Array.isArray(copy.customSymbols)
+        ? copy.customSymbols.map(item => ({ matchMarkdown: false, ...createEmptyStyle(), ...item }))
+        : [];
+    settings.customTags = Array.isArray(copy.customTags)
+        ? copy.customTags.map(item => ({ includeChildren: true, ...createEmptyStyle(), ...item }))
+        : [];
 }
 
 export function mergeSettings(saved) {
@@ -137,5 +179,9 @@ export function mergeSettings(saved) {
             : def.customTags,
         cssFonts: Array.isArray(saved.cssFonts) ? saved.cssFonts : [],
         localFontsMeta: Array.isArray(saved.localFontsMeta) ? saved.localFontsMeta : [],
+        autoSwitchByTheme: saved.autoSwitchByTheme !== false,
+        activePresetId: saved.activePresetId || null,
+        presets: Array.isArray(saved.presets) ? saved.presets : [],
+        themeBindings: (saved.themeBindings && typeof saved.themeBindings === 'object') ? saved.themeBindings : {},
     };
 }

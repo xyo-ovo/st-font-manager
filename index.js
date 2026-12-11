@@ -3,6 +3,8 @@ import {
     SYSTEM_FONTS,
     FONT_WEIGHT_OPTIONS,
     createEmptyStyle,
+    extractStyleSnapshot,
+    applyStyleSnapshot,
     mergeSettings,
 } from './defaults.js';
 import {
@@ -37,7 +39,7 @@ let stContext = null;
 
 // UI 状态（不持久化）
 let uiState = {
-    mainTab: 'styles',          // 'styles' | 'fonts'
+    mainTab: 'styles',          // 'styles' | 'fonts' | 'presets'
     scopeTab: 'body',           // 'global' | 'page' | 'body' | 'dialogue' | 'custom'
     customSubTab: 'symbols',    // 'symbols' | 'tags'
     expandedSymbolId: null,
@@ -46,8 +48,13 @@ let uiState = {
     fontAddDrawer: null,        // null | 'local' | 'css'（字体库顶部折叠导入区）
     confirmDeleteFontId: null,  // 待二次确认删除的字体 ID（防手滑）
     renamingFontId: null,       // 正在重命名的字体 ID
+    confirmDeletePresetId: null,// 待二次确认删除的方案 ID
+    renamingPresetId: null,     // 正在重命名的方案 ID
     panelOpen: false,
 };
+
+let lastDetectedSTTheme = '';
+let themeCheckTimer = null;
 
 let saveTimer = null;
 let styleRafId = null;
@@ -708,6 +715,203 @@ function closeAllDropdowns(exceptEl = null) {
 }
 
 /**
+ * 获取当前酒馆正在使用的 UI 主题名（优先读上下文，其次读 #themes 选择框）
+ */
+function getCurrentSTThemeName() {
+    const ctx = getContextSafe();
+    const fromCtx = ctx?.powerUserSettings?.theme;
+    if (typeof fromCtx === 'string' && fromCtx.trim()) {
+        return fromCtx.trim();
+    }
+    const sel = document.getElementById('themes');
+    if (sel && sel.value) {
+        return String(sel.value).trim();
+    }
+    return '默认主题';
+}
+
+/**
+ * 获取绑定到某个预设的所有酒馆主题名列表
+ */
+function getThemesBoundToPreset(presetId) {
+    const bindings = settings.themeBindings || {};
+    return Object.entries(bindings)
+        .filter(([, pid]) => pid === presetId)
+        .map(([themeName]) => themeName);
+}
+
+/**
+ * 应用某个预设方案（零卡顿切换 + 按需加载该方案用到的本地字体）
+ */
+async function applyPresetById(presetId, { silent = false } = {}) {
+    const preset = (settings.presets || []).find(p => p.id === presetId);
+    if (!preset || !preset.data) return false;
+
+    applyStyleSnapshot(settings, preset.data);
+    settings.activePresetId = preset.id;
+    await syncUsedFontsOnly(settings);
+    refreshStylesAndSymbols(false);
+    scheduleSave();
+
+    if (uiState.panelOpen) {
+        renderPanelBody();
+    }
+    if (!silent) {
+        showToast(`已切换方案：${preset.name}`);
+    }
+    return true;
+}
+
+/**
+ * 检查酒馆主题是否切换；若已绑定方案则自动切换
+ */
+async function handleSTThemeChanged(forceApply = false) {
+    const curTheme = getCurrentSTThemeName();
+    if (!forceApply && curTheme === lastDetectedSTTheme) return;
+    lastDetectedSTTheme = curTheme;
+
+    if (!settings.autoSwitchByTheme) {
+        if (uiState.panelOpen && uiState.mainTab === 'presets') renderPanelBody();
+        return;
+    }
+
+    const boundPresetId = settings.themeBindings?.[curTheme];
+    if (boundPresetId) {
+        const applied = await applyPresetById(boundPresetId, { silent: forceApply });
+        if (applied && !forceApply) {
+            const p = (settings.presets || []).find(item => item.id === boundPresetId);
+            showToast(`已随主题「${curTheme}」切换方案：${p?.name || ''}`);
+        }
+    } else if (uiState.panelOpen && uiState.mainTab === 'presets') {
+        renderPanelBody();
+    }
+}
+
+function scheduleThemeCheck() {
+    if (themeCheckTimer) clearTimeout(themeCheckTimer);
+    themeCheckTimer = setTimeout(() => {
+        themeCheckTimer = null;
+        handleSTThemeChanged(false);
+    }, 180);
+}
+
+/**
+ * 渲染“主题方案”标签内容
+ */
+function renderPresetsTabHtml() {
+    const curTheme = getCurrentSTThemeName();
+    const boundPresetId = settings.themeBindings?.[curTheme] || null;
+    const boundPreset = (settings.presets || []).find(p => p.id === boundPresetId) || null;
+    const presets = settings.presets || [];
+
+    const presetsHtml = presets.length === 0
+        ? '<div class="stfm-hint" style="margin-bottom:0 !important;">还没有保存方案。调好当前颜色和字体后，点上方「一键保存并绑定当前主题」，以后换酒馆主题会自动跟着切换～</div>'
+        : presets.map(p => {
+            const isActive = settings.activePresetId === p.id;
+            const boundThemes = getThemesBoundToPreset(p.id);
+            const isBoundToCurrent = boundPresetId === p.id;
+            const isRenaming = uiState.renamingPresetId === p.id;
+            const isConfirmDel = uiState.confirmDeletePresetId === p.id;
+
+            const tagsHtml = boundThemes.length > 0
+                ? `<div class="stfm-preset-tags">${boundThemes.map(t => `<span class="stfm-bind-pill"><i class="fa-solid fa-thumbtack"></i> ${escapeHtml(t)}</span>`).join('')}</div>`
+                : '';
+
+            return `
+                <div class="stfm-preset-item ${isActive ? 'is-active' : ''}">
+                    <div class="stfm-font-top">
+                        <div class="stfm-row" style="min-width:0;flex:1;">
+                            <span class="stfm-font-name">${escapeHtml(p.name)}</span>
+                            ${isActive ? '<span class="stfm-font-badge">使用中</span>' : ''}
+                        </div>
+                        <div class="stfm-row">
+                            <button type="button" class="stfm-icon-btn" style="width:26px !important;height:26px !important;" data-preset-rename-open="${escapeHtml(p.id)}" title="重命名方案">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                            <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-preset-del-ask="${escapeHtml(p.id)}" title="删除方案">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    ${tagsHtml}
+
+                    ${isRenaming ? `
+                        <div class="stfm-rename-box">
+                            <input type="text" class="stfm-input" data-preset-rename-input="${escapeHtml(p.id)}" value="${escapeHtml(p.name)}" placeholder="输入新方案名称">
+                            <div class="stfm-row" style="justify-content:flex-end;">
+                                <button type="button" class="stfm-btn stfm-btn-xs" data-preset-rename-cancel="1">取消</button>
+                                <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-primary" data-preset-rename-save="${escapeHtml(p.id)}">保存</button>
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    ${isConfirmDel ? `
+                        <div class="stfm-confirm-bar">
+                            <span>确定删除方案「${escapeHtml(p.name)}」吗？</span>
+                            <div class="stfm-row">
+                                <button type="button" class="stfm-btn stfm-btn-xs" data-preset-del-cancel="1">取消</button>
+                                <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-danger" data-preset-del-confirm="${escapeHtml(p.id)}">确认删除</button>
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    <div class="stfm-preset-actions">
+                        <button type="button" class="stfm-btn stfm-btn-xs stfm-btn-primary" data-preset-apply="${escapeHtml(p.id)}">
+                            <i class="fa-solid fa-check"></i> 应用
+                        </button>
+                        <button type="button" class="stfm-btn stfm-btn-xs" data-preset-overwrite="${escapeHtml(p.id)}" title="把当前正在用的样式覆盖保存到该方案">
+                            <i class="fa-solid fa-floppy-disk"></i> 更新保存
+                        </button>
+                        <button type="button" class="stfm-btn stfm-btn-xs" data-preset-bind-theme="${escapeHtml(p.id)}">
+                            <i class="fa-solid fa-thumbtack"></i> ${isBoundToCurrent ? '解绑当前主题' : '绑定当前主题'}
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+    return `
+        <div class="stfm-card">
+            <div class="stfm-card-header">
+                <span class="stfm-card-title"><i class="fa-solid fa-palette"></i> 酒馆主题自动联动</span>
+                ${renderToggleBtn(settings.autoSwitchByTheme, 'id="stfm-auto-theme-toggle"', '自动切换')}
+            </div>
+            <div class="stfm-theme-banner">
+                <div style="min-width:0;flex:1;">
+                    <div class="stfm-font-meta">当前酒馆主题</div>
+                    <div class="stfm-theme-name">${escapeHtml(curTheme)}</div>
+                </div>
+                <div style="text-align:right;">
+                    <div class="stfm-font-meta">已绑定方案</div>
+                    <div style="font-size:12px;font-weight:600;color:var(--stfm-text);">${boundPreset ? escapeHtml(boundPreset.name) : '未绑定'}</div>
+                </div>
+            </div>
+            <button type="button" class="stfm-btn stfm-btn-primary" id="stfm-quick-save-bind-btn" style="width:100% !important;">
+                <i class="fa-solid fa-thumbtack"></i> 一键保存当前样式并绑定到「${escapeHtml(curTheme)}」
+            </button>
+        </div>
+
+        <div class="stfm-card">
+            <div class="stfm-card-header">
+                <span class="stfm-card-title"><i class="fa-solid fa-folder-plus"></i> 另存为新方案</span>
+            </div>
+            <div class="stfm-row">
+                <input type="text" class="stfm-input" id="stfm-new-preset-name" placeholder="如：浅色纸感配色 / 夜间阅读">
+                <button type="button" class="stfm-btn stfm-btn-primary" id="stfm-save-new-preset-btn" style="flex-shrink:0 !important;">保存</button>
+            </div>
+        </div>
+
+        <div class="stfm-card">
+            <div class="stfm-card-header">
+                <span class="stfm-card-title"><i class="fa-solid fa-layer-group"></i> 我的预设方案 (${presets.length})</span>
+            </div>
+            ${presetsHtml}
+        </div>
+    `;
+}
+
+/**
  * 渲染悬浮窗内容区
  */
 function renderPanelBody() {
@@ -722,10 +926,12 @@ function renderPanelBody() {
 
     if (uiState.mainTab === 'styles') {
         bodyEl.innerHTML = renderStylesTabHtml();
-    } else {
+    } else if (uiState.mainTab === 'fonts') {
         // 打开字体库时再按需加载所有本地字体用于预览
         loadAllLocalFonts(settings);
         bodyEl.innerHTML = renderFontsTabHtml();
+    } else {
+        bodyEl.innerHTML = renderPresetsTabHtml();
     }
 
     bodyEl.scrollTop = prevScroll;
@@ -1351,6 +1557,166 @@ function bindPanelBodyEvents(bodyEl) {
             showToast('已删除该字体');
         });
     });
+
+    // ================= 主题方案与绑定 =================
+    bodyEl.querySelector('#stfm-auto-theme-toggle')?.addEventListener('click', () => {
+        settings.autoSwitchByTheme = !settings.autoSwitchByTheme;
+        scheduleSave();
+        renderPanelBody();
+    });
+
+    // 一键保存当前样式并绑定到当前酒馆主题
+    bodyEl.querySelector('#stfm-quick-save-bind-btn')?.addEventListener('click', () => {
+        const curTheme = getCurrentSTThemeName();
+        const snapshot = extractStyleSnapshot(settings);
+        const existingId = settings.themeBindings?.[curTheme];
+        const existing = (settings.presets || []).find(p => p.id === existingId);
+
+        if (existing) {
+            existing.data = snapshot;
+            existing.updatedAt = Date.now();
+            settings.activePresetId = existing.id;
+            showToast(`已更新并保持绑定「${curTheme}」`);
+        } else {
+            const newPreset = {
+                id: genId('preset'),
+                name: `${curTheme} 方案`,
+                updatedAt: Date.now(),
+                data: snapshot,
+            };
+            settings.presets.push(newPreset);
+            settings.themeBindings[curTheme] = newPreset.id;
+            settings.activePresetId = newPreset.id;
+            showToast(`已保存并绑定到主题「${curTheme}」`);
+        }
+        scheduleSave();
+        renderPanelBody();
+    });
+
+    // 另存为新方案
+    bodyEl.querySelector('#stfm-save-new-preset-btn')?.addEventListener('click', () => {
+        const input = bodyEl.querySelector('#stfm-new-preset-name');
+        const name = (input?.value || '').trim();
+        if (!name) {
+            showToast('请先输入方案名称');
+            return;
+        }
+        const newPreset = {
+            id: genId('preset'),
+            name,
+            updatedAt: Date.now(),
+            data: extractStyleSnapshot(settings),
+        };
+        settings.presets.push(newPreset);
+        settings.activePresetId = newPreset.id;
+        scheduleSave();
+        renderPanelBody();
+        showToast(`已保存新方案：${name}`);
+    });
+
+    // 应用方案
+    bodyEl.querySelectorAll('[data-preset-apply]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            applyPresetById(btn.dataset.presetApply, { silent: false });
+        });
+    });
+
+    // 更新覆盖方案
+    bodyEl.querySelectorAll('[data-preset-overwrite]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const p = (settings.presets || []).find(item => item.id === btn.dataset.presetOverwrite);
+            if (!p) return;
+            p.data = extractStyleSnapshot(settings);
+            p.updatedAt = Date.now();
+            settings.activePresetId = p.id;
+            scheduleSave();
+            renderPanelBody();
+            showToast(`已将当前样式更新到「${p.name}」`);
+        });
+    });
+
+    // 绑定/解绑当前酒馆主题
+    bodyEl.querySelectorAll('[data-preset-bind-theme]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.presetBindTheme;
+            const curTheme = getCurrentSTThemeName();
+            if (settings.themeBindings[curTheme] === id) {
+                delete settings.themeBindings[curTheme];
+                showToast(`已解绑主题「${curTheme}」`);
+            } else {
+                settings.themeBindings[curTheme] = id;
+                showToast(`已绑定到主题「${curTheme}」`);
+            }
+            scheduleSave();
+            renderPanelBody();
+        });
+    });
+
+    // 重命名方案
+    bodyEl.querySelectorAll('[data-preset-rename-open]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.presetRenameOpen;
+            uiState.renamingPresetId = uiState.renamingPresetId === id ? null : id;
+            uiState.confirmDeletePresetId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-preset-rename-cancel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            uiState.renamingPresetId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-preset-rename-save]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.presetRenameSave;
+            const newName = (bodyEl.querySelector(`[data-preset-rename-input="${CSS.escape(id)}"]`)?.value || '').trim();
+            if (!newName) {
+                showToast('方案名称不能为空');
+                return;
+            }
+            const p = (settings.presets || []).find(item => item.id === id);
+            if (p) p.name = newName;
+            uiState.renamingPresetId = null;
+            scheduleSave();
+            renderPanelBody();
+            showToast('方案名称已修改');
+        });
+    });
+
+    // 删除方案二次确认
+    bodyEl.querySelectorAll('[data-preset-del-ask]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.presetDelAsk;
+            uiState.confirmDeletePresetId = uiState.confirmDeletePresetId === id ? null : id;
+            uiState.renamingPresetId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-preset-del-cancel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            uiState.confirmDeletePresetId = null;
+            renderPanelBody();
+        });
+    });
+
+    bodyEl.querySelectorAll('[data-preset-del-confirm]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.presetDelConfirm;
+            settings.presets = (settings.presets || []).filter(p => p.id !== id);
+            for (const [themeName, pid] of Object.entries(settings.themeBindings || {})) {
+                if (pid === id) delete settings.themeBindings[themeName];
+            }
+            if (settings.activePresetId === id) settings.activePresetId = null;
+            uiState.confirmDeletePresetId = null;
+            scheduleSave();
+            renderPanelBody();
+            showToast('已删除方案');
+        });
+    });
 }
 
 function applyPanelTheme(theme) {
@@ -1420,10 +1786,13 @@ function createFloatingPanel() {
 
         <div class="stfm-main-tabs">
             <button type="button" class="stfm-main-tab active" data-main-tab="styles">
-                <i class="fa-solid fa-sliders"></i> 样式设置
+                <i class="fa-solid fa-sliders"></i> 样式
             </button>
             <button type="button" class="stfm-main-tab" data-main-tab="fonts">
                 <i class="fa-solid fa-book-bookmark"></i> 字体库
+            </button>
+            <button type="button" class="stfm-main-tab" data-main-tab="presets">
+                <i class="fa-solid fa-palette"></i> 主题方案
             </button>
         </div>
 
@@ -1723,8 +2092,23 @@ function bindSTEvents() {
         eventSource.on(eventTypes.APP_READY, () => {
             mountMagicWandMenuItem();
             mountExtensionDrawer();
+            bindThemeSwitchWatcher();
+            handleSTThemeChanged(true);
             processAllMessagesSliced(settings, false);
         });
+    }
+    if (eventTypes.SETTINGS_UPDATED) {
+        eventSource.on(eventTypes.SETTINGS_UPDATED, scheduleThemeCheck);
+    }
+}
+
+let themeWatcherBound = false;
+function bindThemeSwitchWatcher() {
+    if (themeWatcherBound) return;
+    const themesSelect = document.getElementById('themes');
+    if (themesSelect) {
+        themesSelect.addEventListener('change', scheduleThemeCheck);
+        themeWatcherBound = true;
     }
 }
 
@@ -1747,6 +2131,18 @@ async function init() {
 
     mountMagicWandMenuItem();
     mountExtensionDrawer();
+    bindThemeSwitchWatcher();
+
+    // 启动时检测当前酒馆主题是否有绑定方案
+    const curTheme = getCurrentSTThemeName();
+    lastDetectedSTTheme = curTheme;
+    if (settings.autoSwitchByTheme && settings.themeBindings?.[curTheme]) {
+        const bound = (settings.presets || []).find(p => p.id === settings.themeBindings[curTheme]);
+        if (bound?.data) {
+            applyStyleSnapshot(settings, bound.data);
+            settings.activePresetId = bound.id;
+        }
+    }
 
     applyDynamicStyles(settings);
     // 启动时仅按需加载正在使用的本地字体，大幅降低启动内存与卡顿
@@ -1755,7 +2151,7 @@ async function init() {
     bindSTEvents();
     processAllMessagesSliced(settings, false);
 
-    console.log('[ST-FontManager] 字体管理插件已加载 v1.4.0');
+    console.log('[ST-FontManager] 字体管理插件已加载 v1.5.0');
 }
 
 if (typeof jQuery !== 'undefined') {

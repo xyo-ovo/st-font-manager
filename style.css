@@ -760,6 +760,76 @@
     flex-shrink: 0 !important;
 }
 
+/* 主题绑定与方案卡片 */
+#stfm-panel .stfm-theme-banner {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 9px 11px !important;
+    border-radius: 10px !important;
+    background: var(--stfm-input-bg) !important;
+    border: 1px solid var(--stfm-border) !important;
+    margin-bottom: 10px !important;
+}
+
+#stfm-panel .stfm-theme-name {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: var(--stfm-accent) !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+
+#stfm-panel .stfm-preset-item {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+    padding: 11px 12px !important;
+    border-radius: 12px !important;
+    background: var(--stfm-input-bg) !important;
+    border: 1px solid var(--stfm-border) !important;
+    margin-bottom: 8px !important;
+    transition: border-color 0.15s !important;
+}
+
+#stfm-panel .stfm-preset-item.is-active {
+    border-color: var(--stfm-accent) !important;
+    background: var(--stfm-accent-soft) !important;
+}
+
+#stfm-panel .stfm-preset-tags {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+}
+
+#stfm-panel .stfm-bind-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    padding: 2px 7px !important;
+    border-radius: 999px !important;
+    background: var(--stfm-card) !important;
+    border: 1px solid var(--stfm-border-strong) !important;
+    color: var(--stfm-text-muted) !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+}
+
+#stfm-panel .stfm-bind-pill i {
+    color: var(--stfm-accent) !important;
+    font-size: 9.5px !important;
+}
+
+#stfm-panel .stfm-preset-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+}
+
 /* 颜色选择器 */
 #stfm-panel .stfm-color-picker {
     -webkit-appearance: none !important;
